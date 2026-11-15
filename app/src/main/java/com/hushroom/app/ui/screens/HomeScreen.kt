@@ -42,12 +42,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.GroupAdd
-import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Send
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -87,11 +85,14 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.hushroom.app.HushroomApp
+import com.hushroom.app.R
 import com.hushroom.app.data.model.Contact
 import com.hushroom.app.ui.theme.ErrorNeon
 import com.hushroom.app.ui.theme.OnPrimary
@@ -130,7 +131,6 @@ fun HomeScreen(
     var searchQuery by remember { mutableStateOf("") }
     val selectedContacts = remember { mutableStateListOf<Contact>() }
 
-    var selectedTabIndex by remember { mutableIntStateOf(0) }
     var showSettingsDialog by remember { mutableStateOf(false) }
 
     // Permission state
@@ -185,10 +185,6 @@ fun HomeScreen(
         filteredContacts.filter { it.isRegistered }
     }
 
-    val inviteContacts = remember(filteredContacts) {
-        filteredContacts.filter { !it.isRegistered }
-    }
-
     // Auto-Group Creation Handler
     val handleStartChat = {
         if (selectedContacts.size == 1) {
@@ -241,12 +237,8 @@ fun HomeScreen(
         ) {
             // Top App Bar
             TopHeader(
-                currentUserName = sessionManager.currentUser?.name ?: "Alex Rivera",
-                isLive = isSocketConnected,
                 onProfileClick = onNavigateToProfile,
-                onAddFriendsClick = onNavigateToAddFriends,
-                onSettingsClick = { showSettingsDialog = true },
-                onRefreshClick = { refreshContacts() }
+                onAddFriendsClick = onNavigateToAddFriends
             )
 
             // Top Search Box (Requested: "on top there will be a search box in which i can search contacts")
@@ -276,127 +268,50 @@ fun HomeScreen(
                 )
             }
 
-            // Tabs: "HUSHROOM CONTACTS" vs "INVITE (Non-registered)"
-            TabRow(
-                selectedTabIndex = selectedTabIndex,
-                containerColor = SurfaceContainerLowest,
-                contentColor = PrimaryElectricPurple,
-                indicator = { tabPositions ->
-                    TabRowDefaults.SecondaryIndicator(
-                        Modifier.tabIndicatorOffset(tabPositions[selectedTabIndex]),
-                        color = PrimaryElectricPurple
-                    )
-                }
-            ) {
-                Tab(
-                    selected = selectedTabIndex == 0,
-                    onClick = { selectedTabIndex = 0 },
-                    text = {
-                        Text(
-                            "Contacts (${registeredContacts.size})",
-                            fontWeight = if (selectedTabIndex == 0) FontWeight.Bold else FontWeight.Normal,
-                            color = if (selectedTabIndex == 0) PrimaryElectricPurple else OnSurfaceVariant
-                        )
-                    }
-                )
-                Tab(
-                    selected = selectedTabIndex == 1,
-                    onClick = { selectedTabIndex = 1 },
-                    text = {
-                        Text(
-                            "Invite to Hushroom (${inviteContacts.size})",
-                            fontWeight = if (selectedTabIndex == 1) FontWeight.Bold else FontWeight.Normal,
-                            color = if (selectedTabIndex == 1) SecondaryCyan else OnSurfaceVariant
-                        )
-                    }
-                )
-            }
-
-            // Contact Lists
+            // Single Layout for Friends
             if (isLoading) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = PrimaryElectricPurple)
                 }
             } else {
-                when (selectedTabIndex) {
-                    0 -> {
-                        // Registered Contacts List
-                        if (registeredContacts.isEmpty()) {
-                            EmptyState(
-                                message = if (searchQuery.isNotEmpty()) "No matching contacts found" else "No registered contacts yet."
+                if (registeredContacts.isEmpty()) {
+                    EmptyState(
+                        message = if (searchQuery.isNotEmpty())
+                            "No matching friends found"
+                        else
+                            "connect with friends and start chat"
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        itemsIndexed(
+                            items = registeredContacts,
+                            key = { index, contact -> "reg_${contact.id}_${contact.phone}_$index" }
+                        ) { _, contact ->
+                            val isSelected = selectedContacts.contains(contact)
+                            ContactItemCard(
+                                contact = contact,
+                                isSelected = isSelected,
+                                onContactClick = {
+                                    if (selectedContacts.isNotEmpty()) {
+                                        if (isSelected) selectedContacts.remove(contact)
+                                        else selectedContacts.add(contact)
+                                    } else {
+                                        // Single tap: immediately opens 1-on-1 direct chat
+                                        scope.launch {
+                                            val momentId = contactRepo.resolveDirectMoment(contact)
+                                            onNavigateToChat(momentId, contact.name, false)
+                                        }
+                                    }
+                                },
+                                onToggleSelect = {
+                                    if (isSelected) selectedContacts.remove(contact)
+                                    else selectedContacts.add(contact)
+                                }
                             )
-                        } else {
-                            LazyColumn(
-                                modifier = Modifier.fillMaxSize(),
-                                contentPadding = PaddingValues(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                itemsIndexed(
-                                    items = registeredContacts,
-                                    key = { index, contact -> "reg_${contact.id}_${contact.phone}_$index" }
-                                ) { _, contact ->
-                                    val isSelected = selectedContacts.contains(contact)
-                                    ContactItemCard(
-                                        contact = contact,
-                                        isSelected = isSelected,
-                                        onContactClick = {
-                                            if (selectedContacts.isNotEmpty()) {
-                                                if (isSelected) selectedContacts.remove(contact)
-                                                else selectedContacts.add(contact)
-                                            } else {
-                                                // Single tap: immediately opens 1-on-1 direct chat
-                                                scope.launch {
-                                                    val momentId = contactRepo.resolveDirectMoment(contact)
-                                                    onNavigateToChat(momentId, contact.name, false)
-                                                }
-                                            }
-                                        },
-                                        onToggleSelect = {
-                                            if (isSelected) selectedContacts.remove(contact)
-                                            else selectedContacts.add(contact)
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    1 -> {
-                        // Unregistered Contacts (Invite Option)
-                        if (inviteContacts.isEmpty()) {
-                            EmptyState(message = "All contacts are already on Hushroom!")
-                        } else {
-                            LazyColumn(
-                                modifier = Modifier.fillMaxSize(),
-                                contentPadding = PaddingValues(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                itemsIndexed(
-                                    items = inviteContacts,
-                                    key = { index, contact -> "inv_${contact.id}_${contact.phone}_$index" }
-                                ) { _, contact ->
-                                    InviteContactCard(
-                                        contact = contact,
-                                        onInvite = {
-                                            // Launch SMS Intent to invite contact
-                                            val inviteText = "Hey! Join me on Hushroom for disappearing ephemeral messaging: https://hushroom.com"
-                                            val intent = Intent(Intent.ACTION_VIEW).apply {
-                                                data = Uri.parse("smsto:${contact.phone}")
-                                                putExtra("sms_body", inviteText)
-                                            }
-                                            try {
-                                                context.startActivity(intent)
-                                            } catch (e: Exception) {
-                                                // Fallback to share sheet
-                                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                                    type = "text/plain"
-                                                    putExtra(Intent.EXTRA_TEXT, inviteText)
-                                                }
-                                                context.startActivity(Intent.createChooser(shareIntent, "Invite via"))
-                                            }
-                                        }
-                                    )
-                                }
-                            }
                         }
                     }
                 }
@@ -424,24 +339,9 @@ fun HomeScreen(
 
 @Composable
 fun TopHeader(
-    currentUserName: String,
-    isLive: Boolean,
     onProfileClick: () -> Unit,
-    onAddFriendsClick: () -> Unit,
-    onSettingsClick: () -> Unit,
-    onRefreshClick: () -> Unit
+    onAddFriendsClick: () -> Unit
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "pulse")
-    val pulseScale by infiniteTransition.animateFloat(
-        initialValue = 0.9f,
-        targetValue = 1.25f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1200, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulseScale"
-    )
-
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -451,69 +351,51 @@ fun TopHeader(
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.clickable { onProfileClick() }
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            // Profile Icon
             Box(
                 modifier = Modifier
-                    .size(36.dp)
+                    .size(40.dp)
                     .background(
                         Brush.linearGradient(listOf(PrimaryElectricPurple, SecondaryCyan)),
                         CircleShape
-                    ),
+                    )
+                    .clickable { onProfileClick() },
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = currentUserName.take(1).uppercase(),
-                    fontWeight = FontWeight.Black,
-                    fontSize = 18.sp,
-                    color = Color.Black
+                Icon(
+                    imageVector = Icons.Default.Person,
+                    contentDescription = "Profile",
+                    tint = Color.Black,
+                    modifier = Modifier.size(24.dp)
                 )
             }
-            Spacer(modifier = Modifier.width(10.dp))
-            Column {
-                Text(
-                    text = currentUserName,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 16.sp,
-                    color = OnSurface
+
+            // Styled App Name after profile icon
+            Text(
+                text = "Hushroom",
+                style = TextStyle(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(
+                            PrimaryElectricPurple,
+                            SecondaryCyan,
+                            TertiaryNeonGreen
+                        )
+                    ),
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = (-0.5).sp
                 )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .scale(if (isLive) pulseScale else 1f)
-                            .background(
-                                if (isLive) TertiaryNeonGreen else ErrorNeon,
-                                CircleShape
-                            )
-                    )
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text(
-                        text = if (isLive) "Socket Connected" else "Reconnecting...",
-                        fontSize = 11.sp,
-                        color = if (isLive) TertiaryNeonGreen else ErrorNeon
-                    )
-                }
-            }
+            )
         }
 
-        Row {
-            IconButton(onClick = onAddFriendsClick) {
-                Icon(
-                    Icons.Default.PersonAdd,
-                    contentDescription = "Find Friends",
-                    tint = PrimaryElectricPurple
-                )
-            }
-            IconButton(onClick = onProfileClick) {
-                Icon(Icons.Default.Person, contentDescription = "Profile", tint = OnSurfaceVariant)
-            }
-            IconButton(onClick = onRefreshClick) {
-                Icon(Icons.Default.Refresh, contentDescription = "Refresh", tint = OnSurfaceVariant)
-            }
-            IconButton(onClick = onSettingsClick) {
-                Icon(Icons.Default.Settings, contentDescription = "Settings", tint = OnSurfaceVariant)
-            }
+        IconButton(onClick = onAddFriendsClick) {
+            Icon(
+                Icons.Default.PersonAdd,
+                contentDescription = "Find Friends",
+                tint = PrimaryElectricPurple
+            )
         }
     }
 }
@@ -874,7 +756,9 @@ fun EmptyState(message: String) {
         Text(
             text = message,
             color = OnSurfaceVariant,
-            fontSize = 14.sp
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Medium,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center
         )
     }
 }
