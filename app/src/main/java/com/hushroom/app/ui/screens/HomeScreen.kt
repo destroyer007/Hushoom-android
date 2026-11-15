@@ -39,10 +39,10 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.GroupAdd
+import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
@@ -113,7 +113,8 @@ import kotlinx.coroutines.launch
 fun HomeScreen(
     onNavigateToChat: (momentId: String, title: String, isGroup: Boolean) -> Unit,
     onNavigateToProfile: () -> Unit,
-    onLogout: () -> Unit
+    onNavigateToAddFriends: () -> Unit = {},
+    onLogout: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -243,13 +244,9 @@ fun HomeScreen(
                 currentUserName = sessionManager.currentUser?.name ?: "Alex Rivera",
                 isLive = isSocketConnected,
                 onProfileClick = onNavigateToProfile,
+                onAddFriendsClick = onNavigateToAddFriends,
                 onSettingsClick = { showSettingsDialog = true },
-                onRefreshClick = { refreshContacts() },
-                onLogoutClick = {
-                    sessionManager.logout()
-                    socketService.disconnect()
-                    onLogout()
-                }
+                onRefreshClick = { refreshContacts() }
             )
 
             // Top Search Box (Requested: "on top there will be a search box in which i can search contacts")
@@ -430,9 +427,9 @@ fun TopHeader(
     currentUserName: String,
     isLive: Boolean,
     onProfileClick: () -> Unit,
+    onAddFriendsClick: () -> Unit,
     onSettingsClick: () -> Unit,
-    onRefreshClick: () -> Unit,
-    onLogoutClick: () -> Unit
+    onRefreshClick: () -> Unit
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "pulse")
     val pulseScale by infiniteTransition.animateFloat(
@@ -501,17 +498,21 @@ fun TopHeader(
         }
 
         Row {
+            IconButton(onClick = onAddFriendsClick) {
+                Icon(
+                    Icons.Default.PersonAdd,
+                    contentDescription = "Find Friends",
+                    tint = PrimaryElectricPurple
+                )
+            }
             IconButton(onClick = onProfileClick) {
-                Icon(Icons.Default.Person, contentDescription = "Profile", tint = PrimaryElectricPurple)
+                Icon(Icons.Default.Person, contentDescription = "Profile", tint = OnSurfaceVariant)
             }
             IconButton(onClick = onRefreshClick) {
                 Icon(Icons.Default.Refresh, contentDescription = "Refresh", tint = OnSurfaceVariant)
             }
             IconButton(onClick = onSettingsClick) {
                 Icon(Icons.Default.Settings, contentDescription = "Settings", tint = OnSurfaceVariant)
-            }
-            IconButton(onClick = onLogoutClick) {
-                Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = "Log Out", tint = ErrorNeon)
             }
         }
     }

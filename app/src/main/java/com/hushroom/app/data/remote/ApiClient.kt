@@ -40,9 +40,9 @@ class ApiClient(private val sessionManager: SessionManager) {
     private val okHttpClient = OkHttpClient.Builder()
         .addInterceptor(dynamicHostInterceptor)
         .addInterceptor(loggingInterceptor)
-        .connectTimeout(3, TimeUnit.SECONDS)
-        .readTimeout(5, TimeUnit.SECONDS)
-        .writeTimeout(5, TimeUnit.SECONDS)
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .writeTimeout(15, TimeUnit.SECONDS)
         .build()
 
     val apiService: HushroomApiService by lazy {

@@ -1,5 +1,7 @@
 package com.hushroom.app.data.model
 
+import com.google.gson.annotations.SerializedName
+
 data class AuthUser(
     val id: String,
     val email: String? = null,
@@ -60,17 +62,111 @@ data class FriendDto(
     val thumbnailUrl: String? = null
 )
 
-data class UserSearchResponse(
-    val data: List<SearchUserDto>? = null
+data class SearchUserDto(
+    @SerializedName("user_id") val rawUserId: String? = null,
+    @SerializedName("userId") val rawUserId2: String? = null,
+    @SerializedName("id") val rawId: String? = null,
+    @SerializedName("_id") val rawId2: String? = null,
+    @SerializedName("username") val rawUsername: String? = null,
+    @SerializedName("name") val rawName: String? = null,
+    @SerializedName("profile_pic_url") val profile_pic_url: String? = null,
+    @SerializedName("relationship") val rawRelationship: String? = null
+) {
+    val user_id: String
+        get() = rawUserId ?: rawUserId2 ?: rawId ?: rawId2 ?: ""
+
+    val username: String
+        get() = rawUsername ?: rawName ?: "user"
+
+    val name: String?
+        get() = rawName ?: rawUsername
+
+    val relationship: String
+        get() = rawRelationship ?: "none"
+}
+
+data class ParsedUserSearchResult(
+    val nonFriends: List<SearchUserDto>,
+    val friends: List<SearchUserDto>,
+    val hasMore: Boolean
 )
 
-data class SearchUserDto(
-    val user_id: String,
-    val username: String,
-    val name: String? = null,
-    val profile_pic_url: String? = null,
-    val relationship: String? = null
-)
+fun parseUserSearchResponse(json: com.google.gson.JsonElement?, gson: com.google.gson.Gson = com.google.gson.Gson()): ParsedUserSearchResult {
+    if (json == null || json.isJsonNull) {
+        return ParsedUserSearchResult(emptyList(), emptyList(), false)
+    }
+
+    val nonFriendsList = mutableListOf<SearchUserDto>()
+    val friendsList = mutableListOf<SearchUserDto>()
+    var hasMore = false
+
+    try {
+        if (json.isJsonArray) {
+            val array = json.asJsonArray
+            for (elem in array) {
+                val user = gson.fromJson(elem, SearchUserDto::class.java)
+                if (user != null) {
+                    if (user.relationship == "friends") {
+                        friendsList.add(user)
+                    } else {
+                        nonFriendsList.add(user)
+                    }
+                }
+            }
+        } else if (json.isJsonObject) {
+            val obj = json.asJsonObject
+
+            if (obj.has("hasMore")) {
+                hasMore = try { obj.get("hasMore").asBoolean } catch (e: Exception) { false }
+            }
+
+            val dataElem = obj.get("data")
+            if (dataElem != null && dataElem.isJsonArray) {
+                for (elem in dataElem.asJsonArray) {
+                    val user = gson.fromJson(elem, SearchUserDto::class.java)
+                    if (user != null) {
+                        if (user.relationship == "friends") {
+                            friendsList.add(user)
+                        } else {
+                            nonFriendsList.add(user)
+                        }
+                    }
+                }
+            } else {
+                val rootObj = if (dataElem != null && dataElem.isJsonObject) dataElem.asJsonObject else obj
+
+                val nfElem = if (rootObj.has("nonFriends")) rootObj.get("nonFriends") else obj.get("nonFriends")
+                val frElem = if (rootObj.has("friends")) rootObj.get("friends") else obj.get("friends")
+                val usersElem = if (rootObj.has("users")) rootObj.get("users") else if (rootObj.has("results")) rootObj.get("results") else null
+
+                if (nfElem != null && nfElem.isJsonArray) {
+                    for (elem in nfElem.asJsonArray) {
+                        val user = gson.fromJson(elem, SearchUserDto::class.java)
+                        if (user != null) nonFriendsList.add(user)
+                    }
+                }
+                if (frElem != null && frElem.isJsonArray) {
+                    for (elem in frElem.asJsonArray) {
+                        val user = gson.fromJson(elem, SearchUserDto::class.java)
+                        if (user != null) friendsList.add(user)
+                    }
+                }
+                if (usersElem != null && usersElem.isJsonArray) {
+                    for (elem in usersElem.asJsonArray) {
+                        val user = gson.fromJson(elem, SearchUserDto::class.java)
+                        if (user != null) {
+                            if (user.relationship == "friends") friendsList.add(user) else nonFriendsList.add(user)
+                        }
+                    }
+                }
+            }
+        }
+    } catch (e: Exception) {
+        android.util.Log.e("UserSearchParser", "Error parsing search response JSON: $json", e)
+    }
+
+    return ParsedUserSearchResult(nonFriendsList, friendsList, hasMore)
+}
 
 data class UserProfileData(
     val id: String? = null,
@@ -102,13 +198,27 @@ data class UpdateProfileRequest(
 )
 
 data class PendingRequestDto(
-    val request_id: String,
-    val from_user_id: String? = null,
-    val username: String? = null,
-    val name: String? = null,
-    val profile_pic_url: String? = null,
-    val created_at: String? = null
-)
+    @SerializedName("request_id") val rawRequestId: String? = null,
+    @SerializedName("id") val rawId: String? = null,
+    @SerializedName("from_user_id") val rawFromUserId: String? = null,
+    @SerializedName("userId") val rawFromUserId2: String? = null,
+    @SerializedName("username") val rawUsername: String? = null,
+    @SerializedName("name") val rawName: String? = null,
+    @SerializedName("profile_pic_url") val profile_pic_url: String? = null,
+    @SerializedName("created_at") val created_at: String? = null
+) {
+    val request_id: String
+        get() = rawRequestId ?: rawId ?: ""
+
+    val from_user_id: String?
+        get() = rawFromUserId ?: rawFromUserId2
+
+    val username: String?
+        get() = rawUsername ?: rawName
+
+    val name: String?
+        get() = rawName ?: rawUsername
+}
 
 data class PendingRequestsResponse(
     val data: List<PendingRequestDto>? = null,
@@ -144,6 +254,8 @@ data class BlockUserRequest(
 )
 
 data class FriendRequestSendRequest(
-    val to_user_id: String
+    @SerializedName("toUserId") val toUserId: String,
+    @SerializedName("to_user_id") val to_user_id: String = toUserId
 )
+
 

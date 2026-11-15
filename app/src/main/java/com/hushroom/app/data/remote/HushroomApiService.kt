@@ -13,7 +13,6 @@ import com.hushroom.app.data.model.PendingRequestsResponse
 import com.hushroom.app.data.model.ProfileApiResponse
 import com.hushroom.app.data.model.SignupRequest
 import com.hushroom.app.data.model.UpdateProfileRequest
-import com.hushroom.app.data.model.UserSearchResponse
 import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.DELETE
@@ -77,7 +76,7 @@ interface HushroomApiService {
         @Query("query") query: String,
         @Query("limit") limit: Int = 20,
         @Query("offset") offset: Int = 0
-    ): Response<UserSearchResponse>
+    ): Response<com.google.gson.JsonElement>
 
     @GET("api/v1/moments/direct")
     suspend fun getDirectMoment(

@@ -58,6 +58,7 @@ class MainActivity : ComponentActivity() {
                                 )
                             },
                             onNavigateToProfile = { navController.navigate(Screen.Profile.route) },
+                            onNavigateToAddFriends = { navController.navigate(Screen.AddFriends.route) },
                             onLogout = {
                                 navController.navigate(Screen.Login.route) {
                                     popUpTo(0) { inclusive = true }
