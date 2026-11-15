@@ -12,7 +12,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -68,6 +67,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
@@ -106,7 +106,6 @@ fun ChatRoomScreen(
     val messages by socketService.messages.collectAsState()
     val isConnected by socketService.isConnected.collectAsState()
     val listState = rememberLazyListState()
-    val scope = rememberCoroutineScope()
 
     var inputText by remember { mutableStateOf("") }
     var isAnonymous by remember { mutableStateOf(false) }
@@ -201,8 +200,12 @@ fun ChatRoomScreen(
                                 modifier = Modifier.size(14.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
+                            val autoDeleteText = remember(messages) {
+                                val sampleMsg = messages.firstOrNull { it.totalLifetimeSeconds > 0 }
+                                if (sampleMsg != null) "${sampleMsg.totalLifetimeSeconds}s auto-delete" else "Auto-delete active"
+                            }
                             Text(
-                                "50s auto-delete",
+                                autoDeleteText,
                                 fontSize = 11.sp,
                                 color = SecondaryCyan,
                                 fontWeight = FontWeight.Medium
@@ -240,7 +243,7 @@ fun ChatRoomScreen(
                 shape = RoundedCornerShape(10.dp)
             ) {
                 Text(
-                    text = "🔒 Ephemeral Room: Messages blur after 30s and permanently vanish after 50s.",
+                    text = "🔒 Ephemeral Room: Messages automatically blur & fade before being deleted.",
                     color = OnSurfaceVariant,
                     fontSize = 11.sp,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
@@ -305,7 +308,6 @@ fun ChatRoomScreen(
 @Composable
 fun MessageBubble(message: ChatMessage) {
     val isOwn = message.isOwn
-    var isRevealed by remember { mutableStateOf(false) }
 
     val infiniteTransition = rememberInfiniteTransition(label = "pulse")
     val fadingAlpha by infiniteTransition.animateFloat(
@@ -318,8 +320,17 @@ fun MessageBubble(message: ChatMessage) {
         label = "fadingAlpha"
     )
 
+    // Smooth translucency effect: original message becomes increasingly translucent in its final 15 seconds
+    val fadeProgress = if (message.remainingSeconds <= 15) {
+        (message.remainingSeconds.toFloat() / 15f).coerceIn(0.1f, 1.0f)
+    } else {
+        1.0f
+    }
+
     Column(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer { alpha = fadeProgress },
         horizontalAlignment = if (isOwn) Alignment.End else Alignment.Start
     ) {
         // Sender Name if received message or anonymous
@@ -353,7 +364,7 @@ fun MessageBubble(message: ChatMessage) {
                 )
                 .border(
                     1.dp,
-                    if (message.isBlurred) ErrorNeon.copy(alpha = fadingAlpha)
+                    if (message.remainingSeconds <= 15) ErrorNeon.copy(alpha = fadingAlpha)
                     else if (isOwn) PrimaryElectricPurple.copy(alpha = 0.4f)
                     else OutlineColor.copy(alpha = 0.4f),
                     RoundedCornerShape(
@@ -366,38 +377,13 @@ fun MessageBubble(message: ChatMessage) {
                 .padding(horizontal = 12.dp, vertical = 8.dp)
         ) {
             Column {
-                if (message.isBlurred && !isRevealed) {
-                    // Blurred / Fading state
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { isRevealed = !isRevealed },
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            Icons.Default.VisibilityOff,
-                            contentDescription = null,
-                            tint = if (isOwn) OnPrimary else ErrorNeon,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "Fading whisper (Tap to view)",
-                            fontSize = 13.sp,
-                            fontStyle = FontStyle.Italic,
-                            fontWeight = FontWeight.Medium,
-                            color = if (isOwn) OnPrimary else ErrorNeon
-                        )
-                    }
-                } else {
-                    // Normal text
-                    Text(
-                        text = message.content,
-                        color = if (isOwn) OnPrimary else OnSurface,
-                        fontSize = 14.sp,
-                        lineHeight = 18.sp
-                    )
-                }
+                // Always display original message text cleanly (no overlay covers)
+                Text(
+                    text = message.content,
+                    color = if (isOwn) OnPrimary else OnSurface,
+                    fontSize = 14.sp,
+                    lineHeight = 18.sp
+                )
 
                 Spacer(modifier = Modifier.height(4.dp))
 
@@ -406,7 +392,6 @@ fun MessageBubble(message: ChatMessage) {
                     modifier = Modifier.align(Alignment.End),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Ephemeral Countdown timer
                     Text(
                         text = "⏳ ${message.remainingSeconds}s",
                         fontSize = 10.sp,

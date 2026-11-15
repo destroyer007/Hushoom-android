@@ -1,7 +1,5 @@
 package com.hushroom.app.data.remote
 
-import android.os.Handler
-import android.os.Looper
 import android.util.Log
 import com.google.gson.Gson
 import com.hushroom.app.data.local.SessionManager
@@ -333,12 +331,35 @@ class SocketService(
         }
     }
 
+    private fun parseIsoToEpochMilli(isoString: String?): Long? {
+        if (isoString.isNullOrEmpty()) return null
+        return try {
+            java.time.Instant.parse(isoString).toEpochMilli()
+        } catch (_: Exception) {
+            try {
+                val format = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
+                    timeZone = java.util.TimeZone.getTimeZone("UTC")
+                }
+                format.parse(isoString)?.time
+            } catch (_: Exception) {
+                try {
+                    val format = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
+                        timeZone = java.util.TimeZone.getTimeZone("UTC")
+                    }
+                    format.parse(isoString)?.time
+                } catch (_: Exception) {
+                    null
+                }
+            }
+        }
+    }
+
     private fun parseServerMessage(json: JSONObject, currentUserId: String?): ChatMessage {
         val id = json.optString("id")
         val groupId = json.optString("groupId")
         val content = json.optString("content")
-        val createdAt = json.optString("createdAt")
-        val expireAt = json.optString("expireAt", null)
+        val createdAt = if (json.has("createdAt") && !json.isNull("createdAt")) json.optString("createdAt") else null
+        val expireAt = if (json.has("expireAt") && !json.isNull("expireAt")) json.optString("expireAt") else null
         val isAnonymous = json.optBoolean("isAnonymous", false)
         val seqNo = json.optLong("seqNo", 0)
         val type = json.optString("type", "TEXT")
@@ -356,17 +377,22 @@ class SocketService(
             }
         }
 
-        // Calculate remaining seconds if expireAt is present
+        val createdTimeMs = parseIsoToEpochMilli(createdAt) ?: System.currentTimeMillis()
+        val expireTimeMs = parseIsoToEpochMilli(expireAt)
+
         var remaining = 50
-        if (!expireAt.isNullOrEmpty()) {
-            try {
-                val format = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)
-                val expireTime = format.parse(expireAt)?.time
-                if (expireTime != null) {
-                    val diff = (expireTime - System.currentTimeMillis()) / 1000
-                    remaining = diff.coerceIn(0, 50).toInt()
-                }
-            } catch (ignored: Exception) {}
+        var totalLifetime = 50
+
+        if (expireTimeMs != null) {
+            val diffSec = ((expireTimeMs - System.currentTimeMillis()) / 1000).toInt()
+            remaining = diffSec.coerceAtLeast(0)
+
+            val totalSec = ((expireTimeMs - createdTimeMs) / 1000).toInt()
+            if (totalSec > 0) {
+                totalLifetime = totalSec
+            } else if (remaining > 50) {
+                totalLifetime = remaining
+            }
         }
 
         val isBlurred = remaining <= 20
@@ -385,7 +411,8 @@ class SocketService(
             isDeleted = remaining <= 0,
             type = type,
             seqNo = seqNo,
-            remainingSeconds = remaining
+            remainingSeconds = remaining,
+            totalLifetimeSeconds = totalLifetime
         )
     }
 
@@ -399,9 +426,15 @@ class SocketService(
                 delay(1000)
                 if (_messages.value.isNotEmpty()) {
                     val updated = _messages.value.mapNotNull { msg ->
-                        val newRemaining = msg.remainingSeconds - 1
+                        val expireTimeMs = parseIsoToEpochMilli(msg.expireAt)
+                        val newRemaining = if (expireTimeMs != null) {
+                            ((expireTimeMs - System.currentTimeMillis()) / 1000).toInt()
+                        } else {
+                            msg.remainingSeconds - 1
+                        }
+
                         if (newRemaining <= 0) {
-                            null // Deleted!
+                            null // Expired & deleted!
                         } else {
                             val blurred = msg.isBlurred || (newRemaining <= 20)
                             msg.copy(

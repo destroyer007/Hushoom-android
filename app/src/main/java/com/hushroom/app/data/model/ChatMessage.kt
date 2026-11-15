@@ -1,7 +1,5 @@
 package com.hushroom.app.data.model
 
-import com.google.gson.annotations.SerializedName
-
 data class MessageSender(
     val type: String = "user", // "user" or "anonymous"
     val id: String? = null,
@@ -36,5 +34,6 @@ data class ChatMessage(
     val isDeleted: Boolean = false,
     val type: String = "TEXT",
     val seqNo: Long = 0,
-    val remainingSeconds: Int = 50
+    val remainingSeconds: Int = 50,
+    val totalLifetimeSeconds: Int = 50
 )
