@@ -377,38 +377,12 @@ fun MessageBubble(message: ChatMessage) {
                 .padding(horizontal = 12.dp, vertical = 8.dp)
         ) {
             Column {
-                // Always display original message text cleanly (no overlay covers)
                 Text(
                     text = message.content,
                     color = if (isOwn) OnPrimary else OnSurface,
                     fontSize = 14.sp,
                     lineHeight = 18.sp
                 )
-
-                Spacer(modifier = Modifier.height(4.dp))
-
-                // Bottom row: Remaining countdown timer & timestamp
-                Row(
-                    modifier = Modifier.align(Alignment.End),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "⏳ ${message.remainingSeconds}s",
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = if (message.remainingSeconds <= 15) {
-                            if (isOwn) OnPrimary else ErrorNeon
-                        } else {
-                            if (isOwn) OnPrimary.copy(alpha = 0.8f) else SecondaryCyan
-                        }
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = message.createdAt ?: "",
-                        fontSize = 10.sp,
-                        color = if (isOwn) OnPrimary.copy(alpha = 0.7f) else OnSurfaceVariant
-                    )
-                }
             }
         }
     }
