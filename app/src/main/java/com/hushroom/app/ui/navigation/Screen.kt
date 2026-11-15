@@ -8,6 +8,12 @@ sealed class Screen(val route: String) {
     object Login : Screen("login")
     object CreateMoment : Screen("create_moment")
     object Profile : Screen("profile")
+    object ProfileEdit : Screen("profile_edit")
+    object FriendList : Screen("friend_list")
+    object FriendRequests : Screen("friend_requests")
+    object CloseFriends : Screen("close_friends")
+    object BlockedUsers : Screen("blocked_users")
+    object AddFriends : Screen("add_friends")
 
     object ChatRoom : Screen("chat_room/{momentId}?title={title}&isGroup={isGroup}") {
         fun createRoute(momentId: String, title: String, isGroup: Boolean = false): String {

@@ -1,16 +1,26 @@
 package com.hushroom.app.data.remote
 
 import com.hushroom.app.data.model.AuthResponse
+import com.hushroom.app.data.model.BlockUserRequest
+import com.hushroom.app.data.model.BlockedUsersResponse
+import com.hushroom.app.data.model.CloseFriendsResponse
 import com.hushroom.app.data.model.CreateMomentRequest
+import com.hushroom.app.data.model.FriendRequestSendRequest
 import com.hushroom.app.data.model.FriendsResponse
 import com.hushroom.app.data.model.LoginRequest
 import com.hushroom.app.data.model.MomentResponse
+import com.hushroom.app.data.model.PendingRequestsResponse
+import com.hushroom.app.data.model.ProfileApiResponse
 import com.hushroom.app.data.model.SignupRequest
+import com.hushroom.app.data.model.UpdateProfileRequest
 import com.hushroom.app.data.model.UserSearchResponse
 import retrofit2.Response
 import retrofit2.http.Body
+import retrofit2.http.DELETE
 import retrofit2.http.GET
+import retrofit2.http.PATCH
 import retrofit2.http.POST
+import retrofit2.http.PUT
 import retrofit2.http.Path
 import retrofit2.http.Query
 
@@ -22,8 +32,38 @@ interface HushroomApiService {
     @POST("api/v1/auth/signup")
     suspend fun signup(@Body request: SignupRequest): Response<AuthResponse>
 
+    @GET("api/v1/profile/me")
+    suspend fun getProfile(): Response<ProfileApiResponse>
+
+    @PUT("api/v1/profile/me")
+    suspend fun updateProfile(@Body request: UpdateProfileRequest): Response<ProfileApiResponse>
+
+    @GET("api/v1/friend-requests/pending")
+    suspend fun getPendingFriendRequests(): Response<PendingRequestsResponse>
+
+    @POST("api/v1/friend-requests/{requestId}/{action}")
+    suspend fun respondFriendRequest(
+        @Path("requestId") requestId: String,
+        @Path("action") action: String
+    ): Response<Map<String, Any>>
+
+    @POST("api/v1/friend-requests")
+    suspend fun sendFriendRequest(@Body request: FriendRequestSendRequest): Response<Map<String, Any>>
+
     @GET("api/v1/friendships")
     suspend fun getFriends(): Response<FriendsResponse>
+
+    @GET("api/v1/friendships/close-circle")
+    suspend fun getCloseFriends(): Response<CloseFriendsResponse>
+
+    @GET("api/v1/friendships/blocked")
+    suspend fun getBlockedUsers(): Response<BlockedUsersResponse>
+
+    @PATCH("api/v1/connections/{userId}/block")
+    suspend fun setBlockUser(
+        @Path("userId") userId: String,
+        @Body request: BlockUserRequest
+    ): Response<Map<String, Any>>
 
     @GET("api/v1/friends/{userId}")
     suspend fun getFriendList(
@@ -48,4 +88,10 @@ interface HushroomApiService {
     suspend fun createMoment(
         @Body request: CreateMomentRequest
     ): Response<MomentResponse>
+
+    @POST("api/v1/account/pause")
+    suspend fun pauseAccount(): Response<Map<String, Any>>
+
+    @DELETE("api/v1/account/delete")
+    suspend fun deleteAccount(): Response<Map<String, Any>>
 }

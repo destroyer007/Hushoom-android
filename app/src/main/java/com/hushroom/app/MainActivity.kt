@@ -10,11 +10,17 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.hushroom.app.ui.navigation.Screen
+import com.hushroom.app.ui.screens.AddFriendsScreen
+import com.hushroom.app.ui.screens.BlockedUsersScreen
 import com.hushroom.app.ui.screens.ChatRoomScreen
+import com.hushroom.app.ui.screens.CloseFriendsScreen
 import com.hushroom.app.ui.screens.CreateMomentScreen
+import com.hushroom.app.ui.screens.FriendListScreen
+import com.hushroom.app.ui.screens.FriendRequestsScreen
 import com.hushroom.app.ui.screens.HomeScreen
 import com.hushroom.app.ui.screens.LoginScreen
 import com.hushroom.app.ui.screens.MomentRoomScreen
+import com.hushroom.app.ui.screens.ProfileEditScreen
 import com.hushroom.app.ui.screens.ProfileScreen
 import com.hushroom.app.ui.theme.HushroomTheme
 import java.net.URLDecoder
@@ -116,7 +122,50 @@ class MainActivity : ComponentActivity() {
                                 navController.navigate(Screen.Login.route) {
                                     popUpTo(0) { inclusive = true }
                                 }
-                            }
+                            },
+                            onNavigateToEditProfile = { navController.navigate(Screen.ProfileEdit.route) },
+                            onNavigateToFriends = { navController.navigate(Screen.FriendList.route) },
+                            onNavigateToFriendRequests = { navController.navigate(Screen.FriendRequests.route) },
+                            onNavigateToCloseFriends = { navController.navigate(Screen.CloseFriends.route) },
+                            onNavigateToAddFriends = { navController.navigate(Screen.AddFriends.route) },
+                            onNavigateToBlockedUsers = { navController.navigate(Screen.BlockedUsers.route) }
+                        )
+                    }
+
+                    composable(Screen.ProfileEdit.route) {
+                        ProfileEditScreen(
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+
+                    composable(Screen.FriendList.route) {
+                        FriendListScreen(
+                            onBack = { navController.popBackStack() },
+                            onNavigateToAddFriends = { navController.navigate(Screen.AddFriends.route) }
+                        )
+                    }
+
+                    composable(Screen.FriendRequests.route) {
+                        FriendRequestsScreen(
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+
+                    composable(Screen.CloseFriends.route) {
+                        CloseFriendsScreen(
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+
+                    composable(Screen.BlockedUsers.route) {
+                        BlockedUsersScreen(
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+
+                    composable(Screen.AddFriends.route) {
+                        AddFriendsScreen(
+                            onBack = { navController.popBackStack() }
                         )
                     }
                 }
