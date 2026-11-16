@@ -29,7 +29,9 @@ class ApiClient(private val sessionManager: SessionManager) {
             builder.header("Authorization", "Bearer $token")
             builder.header("Cookie", "token=$token")
         }
-        builder.header("Content-Type", "application/json")
+        if (request.header("Content-Type") == null && request.body !is okhttp3.MultipartBody) {
+            builder.header("Content-Type", "application/json")
+        }
         chain.proceed(builder.build())
     }
 

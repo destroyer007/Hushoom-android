@@ -1,12 +1,15 @@
 package com.hushroom.app
 
 import android.app.Application
+import coil.ImageLoader
+import coil.ImageLoaderFactory
+import coil.util.DebugLogger
 import com.hushroom.app.data.local.SessionManager
 import com.hushroom.app.data.remote.ApiClient
 import com.hushroom.app.data.remote.SocketService
 import com.hushroom.app.data.repository.ContactRepository
 
-class HushroomApp : Application() {
+class HushroomApp : Application(), ImageLoaderFactory {
 
     lateinit var sessionManager: SessionManager
         private set
@@ -33,6 +36,13 @@ class HushroomApp : Application() {
 
         // Connect socket on startup
         socketService.connect()
+    }
+
+    override fun newImageLoader(): ImageLoader {
+        return ImageLoader.Builder(this)
+            .logger(DebugLogger())
+            .crossfade(true)
+            .build()
     }
 
     companion object {

@@ -13,13 +13,18 @@ import com.hushroom.app.data.model.PendingRequestsResponse
 import com.hushroom.app.data.model.ProfileApiResponse
 import com.hushroom.app.data.model.SignupRequest
 import com.hushroom.app.data.model.UpdateProfileRequest
+import com.hushroom.app.data.model.ProfilePictureUploadResponse
+import com.hushroom.app.data.model.ProfilePictureUrlResponse
+import okhttp3.MultipartBody
 import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
+import retrofit2.http.Multipart
 import retrofit2.http.PATCH
 import retrofit2.http.POST
 import retrofit2.http.PUT
+import retrofit2.http.Part
 import retrofit2.http.Path
 import retrofit2.http.Query
 
@@ -36,6 +41,25 @@ interface HushroomApiService {
 
     @PUT("api/v1/profile/me")
     suspend fun updateProfile(@Body request: UpdateProfileRequest): Response<ProfileApiResponse>
+
+    @Multipart
+    @POST("api/v1/profile-pictures/upload")
+    suspend fun uploadProfilePicture(
+        @Part file: MultipartBody.Part
+    ): Response<ProfilePictureUploadResponse>
+
+    @GET("api/v1/profile-pictures/{userId}/thumbnail")
+    suspend fun getProfileThumbnail(
+        @Path("userId") userId: String
+    ): Response<ProfilePictureUrlResponse>
+
+    @GET("api/v1/profile-pictures/{userId}/original")
+    suspend fun getProfileOriginal(
+        @Path("userId") userId: String
+    ): Response<ProfilePictureUrlResponse>
+
+    @DELETE("api/v1/profile-pictures")
+    suspend fun deleteProfilePicture(): Response<Map<String, Any>>
 
     @GET("api/v1/friend-requests/pending")
     suspend fun getPendingFriendRequests(): Response<PendingRequestsResponse>

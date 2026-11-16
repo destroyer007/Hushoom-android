@@ -1,8 +1,13 @@
 package com.hushroom.app.ui.screens
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -33,6 +38,7 @@ import androidx.compose.material.icons.automirrored.filled.Help
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Edit
@@ -44,6 +50,7 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PauseCircle
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PersonSearch
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.ReportProblem
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shield
@@ -84,10 +91,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.ContextCompat
+import coil.compose.SubcomposeAsyncImage
+import coil.request.ImageRequest
 import com.hushroom.app.HushroomApp
 import com.hushroom.app.data.model.AuthUser
 import com.hushroom.app.data.model.UpdateProfileRequest
@@ -101,6 +114,8 @@ import com.hushroom.app.ui.theme.SurfaceBackground
 import com.hushroom.app.ui.theme.SurfaceContainer
 import com.hushroom.app.ui.theme.SurfaceContainerHigh
 import com.hushroom.app.ui.theme.TertiaryNeonGreen
+import com.hushroom.app.utils.ImageUtils
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -132,6 +147,12 @@ fun ProfileScreen(
     var activeStatus by remember { mutableStateOf(true) }
     var pendingRequestCount by remember { mutableIntStateOf(0) }
 
+    var profileThumbnailUrl by remember { mutableStateOf<String?>(null) }
+    var profileOriginalUrl by remember { mutableStateOf<String?>(null) }
+    var isUploadingAvatar by remember { mutableStateOf(false) }
+    var showPhotoSourceDialog by remember { mutableStateOf(false) }
+    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+
     var isLoading by remember { mutableStateOf(true) }
 
     // Privacy settings expansion
@@ -153,6 +174,101 @@ fun ProfileScreen(
     // Avatar preview viewer
     var showAvatarViewer by remember { mutableStateOf(false) }
 
+    val uploadAvatar: (Uri) -> Unit = { uri ->
+        scope.launch {
+            isUploadingAvatar = true
+            try {
+                val part = ImageUtils.uriToMultipartBodyPart(context, uri)
+                if (part != null) {
+                    val res = apiService.uploadProfilePicture(part)
+                    if (res.isSuccessful) {
+                        Toast.makeText(context, "Profile picture updated", Toast.LENGTH_SHORT).show()
+                        val userId = currentUser?.id ?: ""
+                        if (userId.isNotBlank()) {
+                            val origRes = apiService.getProfileOriginal(userId)
+                            if (origRes.isSuccessful && origRes.body()?.data?.hasProfilePicture == true) {
+                                profileOriginalUrl = ImageUtils.sanitizeImageUrl(origRes.body()?.data?.originalUrl, sessionManager.baseUrl)
+                            }
+                            val thumbRes = apiService.getProfileThumbnail(userId)
+                            if (thumbRes.isSuccessful && thumbRes.body()?.data?.hasProfilePicture == true) {
+                                val url = thumbRes.body()?.data?.thumbnailUrl
+                                if (!url.isNullOrBlank()) {
+                                    profileThumbnailUrl = ImageUtils.sanitizeImageUrl(url, sessionManager.baseUrl)
+                                }
+                            }
+                            delay(1500)
+                            val retryThumb = apiService.getProfileThumbnail(userId)
+                            if (retryThumb.isSuccessful && retryThumb.body()?.data?.hasProfilePicture == true) {
+                                val url = retryThumb.body()?.data?.thumbnailUrl
+                                if (!url.isNullOrBlank()) {
+                                    profileThumbnailUrl = ImageUtils.sanitizeImageUrl(url, sessionManager.baseUrl)
+                                }
+                            }
+                        }
+                    } else {
+                        Toast.makeText(context, "Upload failed: ${res.message()}", Toast.LENGTH_SHORT).show()
+                    }
+                } else {
+                    Toast.makeText(context, "Could not process image", Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: Exception) {
+                Toast.makeText(context, "Upload error: ${e.message}", Toast.LENGTH_SHORT).show()
+            } finally {
+                isUploadingAvatar = false
+            }
+        }
+    }
+
+    val galleryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        uri?.let { uploadAvatar(it) }
+    }
+
+    val cameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { success ->
+        if (success && pendingCameraUri != null) {
+            uploadAvatar(pendingCameraUri!!)
+        }
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { isGranted ->
+        if (isGranted) {
+            val uri = ImageUtils.createTempImageUri(context)
+            if (uri != null) {
+                pendingCameraUri = uri
+                cameraLauncher.launch(uri)
+            } else {
+                Toast.makeText(context, "Cannot open camera", Toast.LENGTH_SHORT).show()
+            }
+        } else {
+            Toast.makeText(context, "Camera permission required to take photos", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val deleteAvatar: () -> Unit = {
+        scope.launch {
+            isUploadingAvatar = true
+            try {
+                val res = apiService.deleteProfilePicture()
+                if (res.isSuccessful) {
+                    profileThumbnailUrl = null
+                    profileOriginalUrl = null
+                    Toast.makeText(context, "Profile picture removed", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(context, "Failed to remove photo", Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: Exception) {
+                Toast.makeText(context, "Error: ${e.message}", Toast.LENGTH_SHORT).show()
+            } finally {
+                isUploadingAvatar = false
+            }
+        }
+    }
+
     LaunchedEffect(Unit) {
         try {
             val profRes = apiService.getProfile()
@@ -164,11 +280,32 @@ fun ProfileScreen(
                 profileEmail = d.email ?: profileEmail
                 profilePhone = d.phone ?: profilePhone
                 activeStatus = d.active_status_enabled ?: true
+                if (!d.profile_pic_url.isNullOrBlank()) {
+                    profileThumbnailUrl = ImageUtils.sanitizeImageUrl(d.profile_pic_url, sessionManager.baseUrl)
+                }
             }
 
             val reqRes = apiService.getPendingFriendRequests()
             if (reqRes.isSuccessful && reqRes.body()?.data != null) {
                 pendingRequestCount = reqRes.body()!!.data!!.size
+            }
+
+            val userId = currentUser?.id ?: ""
+            if (userId.isNotBlank()) {
+                val thumbRes = apiService.getProfileThumbnail(userId)
+                if (thumbRes.isSuccessful && thumbRes.body()?.data?.hasProfilePicture == true) {
+                    val url = thumbRes.body()?.data?.thumbnailUrl
+                    if (!url.isNullOrBlank()) {
+                        profileThumbnailUrl = ImageUtils.sanitizeImageUrl(url, sessionManager.baseUrl)
+                    }
+                }
+                val origRes = apiService.getProfileOriginal(userId)
+                if (origRes.isSuccessful && origRes.body()?.data?.hasProfilePicture == true) {
+                    val url = origRes.body()?.data?.originalUrl
+                    if (!url.isNullOrBlank()) {
+                        profileOriginalUrl = ImageUtils.sanitizeImageUrl(url, sessionManager.baseUrl)
+                    }
+                }
             }
         } catch (e: Exception) {
             // silent catch
@@ -323,13 +460,65 @@ fun ProfileScreen(
                                 .clickable { showAvatarViewer = true },
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(
-                                text = profileName.take(1).uppercase(),
-                                style = MaterialTheme.typography.displayMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = PrimaryElectricPurple,
-                                fontSize = 38.sp
-                            )
+                            val activeAvatar = profileThumbnailUrl ?: profileOriginalUrl
+                            if (!activeAvatar.isNullOrBlank()) {
+                                SubcomposeAsyncImage(
+                                    model = ImageRequest.Builder(context)
+                                        .data(activeAvatar)
+                                        .crossfade(true)
+                                        .build(),
+                                    contentDescription = profileName,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize().clip(CircleShape),
+                                    loading = {
+                                        Box(
+                                            modifier = Modifier.fillMaxSize().background(SurfaceContainerHigh),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            CircularProgressIndicator(
+                                                color = PrimaryElectricPurple,
+                                                modifier = Modifier.size(20.dp),
+                                                strokeWidth = 2.dp
+                                            )
+                                        }
+                                    },
+                                    error = {
+                                        Box(
+                                            modifier = Modifier.fillMaxSize().background(SurfaceContainerHigh),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = profileName.take(1).uppercase(),
+                                                style = MaterialTheme.typography.displayMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = PrimaryElectricPurple,
+                                                fontSize = 38.sp
+                                            )
+                                        }
+                                    }
+                                )
+                            } else {
+                                Text(
+                                    text = profileName.take(1).uppercase(),
+                                    style = MaterialTheme.typography.displayMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = PrimaryElectricPurple,
+                                    fontSize = 38.sp
+                                )
+                            }
+
+                            if (isUploadingAvatar) {
+                                Box(
+                                    modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    CircularProgressIndicator(
+                                        color = PrimaryElectricPurple,
+                                        modifier = Modifier.size(24.dp),
+                                        strokeWidth = 2.dp
+                                    )
+                                }
+                            }
                         }
 
                         // Camera Edit Badge
@@ -338,7 +527,7 @@ fun ProfileScreen(
                                 .size(28.dp)
                                 .clip(CircleShape)
                                 .background(PrimaryElectricPurple)
-                                .clickable { onNavigateToEditProfile() }
+                                .clickable { showPhotoSourceDialog = true }
                                 .padding(5.dp),
                             contentAlignment = Alignment.Center
                         ) {
@@ -733,57 +922,29 @@ fun ProfileScreen(
                     iconBg = TertiaryNeonGreen.copy(alpha = 0.15f),
                     iconColor = TertiaryNeonGreen,
                     title = "Share Hushroom",
-                    onClick = { shareApp() }
-                )
-
-                AccountOptionRow(
-                    icon = Icons.Default.StarRate,
-                    iconBg = Color(0xFFD97706).copy(alpha = 0.15f),
-                    iconColor = Color(0xFFD97706),
-                    title = "Rate Hushroom",
-                    onClick = { openWebLink("https://play.google.com/store/apps/details?id=com.hushroom.app") }
-                )
-            }
-
-            Spacer(modifier = Modifier.height(20.dp))
-
-            // ── Section 6: Legal ──
-            SectionHeaderTitle("LEGAL")
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(SurfaceContainer)
-                    .border(1.dp, OutlineColor, RoundedCornerShape(16.dp))
-            ) {
-                AccountOptionRow(
-                    icon = Icons.Default.Description,
-                    iconBg = OnSurfaceVariant.copy(alpha = 0.1f),
-                    iconColor = OnSurfaceVariant,
-                    title = "Privacy Policy",
-                    onClick = { openWebLink("https://hushroom.com/privacy") }
+                    onClick = shareApp
                 )
 
                 AccountOptionRow(
                     icon = Icons.Default.Description,
-                    iconBg = OnSurfaceVariant.copy(alpha = 0.1f),
+                    iconBg = OnSurfaceVariant.copy(alpha = 0.15f),
                     iconColor = OnSurfaceVariant,
                     title = "Terms of Service",
                     onClick = { openWebLink("https://hushroom.com/terms") }
                 )
 
                 AccountOptionRow(
-                    icon = Icons.Default.Description,
-                    iconBg = OnSurfaceVariant.copy(alpha = 0.1f),
+                    icon = Icons.Default.Shield,
+                    iconBg = OnSurfaceVariant.copy(alpha = 0.15f),
                     iconColor = OnSurfaceVariant,
-                    title = "Community Guidelines",
-                    onClick = { openWebLink("https://hushroom.com/community") }
+                    title = "Privacy Policy",
+                    onClick = { openWebLink("https://hushroom.com/privacy") }
                 )
             }
 
             Spacer(modifier = Modifier.height(20.dp))
 
-            // ── Section 7: Account Actions ──
+            // ── Section 6: Account Actions ──
             SectionHeaderTitle("ACCOUNT ACTIONS")
             Column(
                 modifier = Modifier
@@ -792,15 +953,6 @@ fun ProfileScreen(
                     .background(SurfaceContainer)
                     .border(1.dp, OutlineColor, RoundedCornerShape(16.dp))
             ) {
-                AccountOptionRow(
-                    icon = Icons.AutoMirrored.Filled.ExitToApp,
-                    iconBg = ErrorNeon.copy(alpha = 0.15f),
-                    iconColor = ErrorNeon,
-                    title = "Log Out",
-                    textColor = ErrorNeon,
-                    onClick = { showLogoutDialog = true }
-                )
-
                 AccountOptionRow(
                     icon = Icons.Default.PauseCircle,
                     iconBg = Color(0xFFD97706).copy(alpha = 0.15f),
@@ -816,38 +968,177 @@ fun ProfileScreen(
                     iconColor = ErrorNeon,
                     title = "Delete Account",
                     textColor = ErrorNeon,
-                    onClick = {
-                        deleteInputText = ""
-                        showDeleteDialog = true
-                    }
+                    onClick = { showDeleteDialog = true }
+                )
+
+                AccountOptionRow(
+                    icon = Icons.AutoMirrored.Filled.ExitToApp,
+                    iconBg = ErrorNeon.copy(alpha = 0.15f),
+                    iconColor = ErrorNeon,
+                    title = "Log Out",
+                    textColor = ErrorNeon,
+                    showChevron = false,
+                    onClick = { showLogoutDialog = true }
                 )
             }
+
+            Spacer(modifier = Modifier.height(32.dp))
+
+            // Footer
+            Text(
+                text = "Hushroom v1.0.0",
+                style = MaterialTheme.typography.labelSmall,
+                color = OnSurfaceVariant.copy(alpha = 0.5f)
+            )
+            Text(
+                text = "Made with care for private spaces",
+                style = MaterialTheme.typography.labelSmall,
+                color = OnSurfaceVariant.copy(alpha = 0.3f),
+                fontSize = 10.sp
+            )
 
             Spacer(modifier = Modifier.height(32.dp))
         }
     }
 
-    // ── Dialogs ──
+    // Photo Source Options Dialog
+    if (showPhotoSourceDialog) {
+        AlertDialog(
+            onDismissRequest = { showPhotoSourceDialog = false },
+            title = {
+                Text(
+                    "Profile Photo",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = OnSurface
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    // Gallery option
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(SurfaceContainerHigh)
+                            .clickable {
+                                showPhotoSourceDialog = false
+                                galleryLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            }
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Default.PhotoLibrary,
+                            contentDescription = "Gallery",
+                            tint = PrimaryElectricPurple,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Text("From Gallery", style = MaterialTheme.typography.bodyMedium, color = OnSurface)
+                    }
+
+                    // Camera option
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(SurfaceContainerHigh)
+                            .clickable {
+                                showPhotoSourceDialog = false
+                                val hasCameraPermission = ContextCompat.checkSelfPermission(
+                                    context,
+                                    Manifest.permission.CAMERA
+                                ) == PackageManager.PERMISSION_GRANTED
+
+                                if (hasCameraPermission) {
+                                    val uri = ImageUtils.createTempImageUri(context)
+                                    if (uri != null) {
+                                        pendingCameraUri = uri
+                                        cameraLauncher.launch(uri)
+                                    } else {
+                                        Toast.makeText(context, "Cannot open camera", Toast.LENGTH_SHORT).show()
+                                    }
+                                } else {
+                                    cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                                }
+                            }
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Default.CameraAlt,
+                            contentDescription = "Camera",
+                            tint = SecondaryCyan,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Text("Open Camera", style = MaterialTheme.typography.bodyMedium, color = OnSurface)
+                    }
+
+                    // Remove option if picture exists
+                    if (!profileThumbnailUrl.isNullOrBlank() || !profileOriginalUrl.isNullOrBlank()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(SurfaceContainerHigh)
+                                .clickable {
+                                    showPhotoSourceDialog = false
+                                    deleteAvatar()
+                                }
+                                .padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Default.Delete,
+                                contentDescription = "Remove",
+                                tint = ErrorNeon,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Text("Remove Photo", style = MaterialTheme.typography.bodyMedium, color = ErrorNeon)
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showPhotoSourceDialog = false }) {
+                    Text("Cancel", color = OnSurfaceVariant)
+                }
+            },
+            containerColor = SurfaceContainer
+        )
+    }
 
     // Logout Dialog
     if (showLogoutDialog) {
         AlertDialog(
             onDismissRequest = { showLogoutDialog = false },
-            title = { Text("Leave Hushroom?", fontWeight = FontWeight.Bold, color = OnSurface) },
-            text = { Text("Your presence will fade from all spaces.", color = OnSurfaceVariant) },
+            title = { Text("Log Out?", fontWeight = FontWeight.Bold, color = OnSurface) },
+            text = { Text("Are you sure you want to log out of Hushroom?", color = OnSurfaceVariant) },
             confirmButton = {
-                TextButton(
+                Button(
                     onClick = {
                         showLogoutDialog = false
                         handleLogout()
-                    }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = ErrorNeon)
                 ) {
-                    Text("Logout", color = ErrorNeon, fontWeight = FontWeight.Bold)
+                    Text("Log Out", color = Color.White, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showLogoutDialog = false }) {
-                    Text("Stay", color = OnSurface)
+                    Text("Cancel", color = OnSurface)
                 }
             },
             containerColor = SurfaceContainer
@@ -858,16 +1149,22 @@ fun ProfileScreen(
     if (showPauseDialog) {
         AlertDialog(
             onDismissRequest = { showPauseDialog = false },
-            title = { Text("Pause your account?", fontWeight = FontWeight.Bold, color = OnSurface) },
-            text = { Text("Your profile and moments become invisible to others. Return anytime by logging back in.", color = OnSurfaceVariant) },
+            title = { Text("Pause Account?", fontWeight = FontWeight.Bold, color = OnSurface) },
+            text = {
+                Text(
+                    "Your profile will be hidden and status set to inactive. You can log back in anytime to reactivate.",
+                    color = OnSurfaceVariant
+                )
+            },
             confirmButton = {
-                TextButton(
+                Button(
                     onClick = {
                         showPauseDialog = false
                         handlePauseAccount()
-                    }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD97706))
                 ) {
-                    Text("Pause Account", color = Color(0xFFD97706), fontWeight = FontWeight.Bold)
+                    Text("Pause Account", color = Color.White, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -879,38 +1176,29 @@ fun ProfileScreen(
         )
     }
 
-    // Delete Modal Dialog
+    // Delete Dialog
     if (showDeleteDialog) {
         AlertDialog(
             onDismissRequest = { showDeleteDialog = false },
-            title = { Text("Delete your account?", fontWeight = FontWeight.Bold, color = ErrorNeon) },
+            title = { Text("Delete Account", fontWeight = FontWeight.Bold, color = ErrorNeon) },
             text = {
                 Column {
                     Text(
-                        "This permanently removes your profile, moments, friendships, and messages. This cannot be undone.",
-                        color = OnSurfaceVariant,
-                        fontSize = 13.sp
+                        "This action is permanent and cannot be undone. Type DELETE below to confirm:",
+                        color = OnSurfaceVariant
                     )
-                    Spacer(modifier = Modifier.height(14.dp))
-                    Text(
-                        "Type DELETE to confirm",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = PrimaryElectricPurple,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
                     OutlinedTextField(
                         value = deleteInputText,
                         onValueChange = { deleteInputText = it },
                         placeholder = { Text("DELETE", color = OnSurfaceVariant) },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = ErrorNeon,
                             unfocusedBorderColor = OutlineColor,
                             focusedTextColor = OnSurface,
                             unfocusedTextColor = OnSurface
-                        )
+                        ),
+                        singleLine = true
                     )
                 }
             },
@@ -920,12 +1208,11 @@ fun ProfileScreen(
                     enabled = deleteInputText == "DELETE" && !isDeleting,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = ErrorNeon,
-                        disabledContainerColor = ErrorNeon.copy(alpha = 0.3f),
-                        contentColor = SurfaceBackground
+                        disabledContainerColor = ErrorNeon.copy(alpha = 0.3f)
                     )
                 ) {
                     if (isDeleting) {
-                        CircularProgressIndicator(color = SurfaceBackground, modifier = Modifier.size(16.dp))
+                        CircularProgressIndicator(color = Color.White, modifier = Modifier.size(16.dp))
                     } else {
                         Text("Delete permanently", fontWeight = FontWeight.Bold)
                     }
@@ -940,46 +1227,142 @@ fun ProfileScreen(
         )
     }
 
-    // Avatar Full Screen Dialog
+    // Avatar Full Screen Dialog (Circular Shape)
     if (showAvatarViewer) {
-        AlertDialog(
+        Dialog(
             onDismissRequest = { showAvatarViewer = false },
-            title = { Text(profileName, fontWeight = FontWeight.Bold, color = OnSurface) },
-            text = {
-                Box(
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.92f))
+                    .clickable { showAvatarViewer = false },
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .height(200.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(SurfaceContainerHigh),
-                    contentAlignment = Alignment.Center
+                        .fillMaxSize()
+                        .padding(horizontal = 20.dp, vertical = 24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(
-                        text = profileName.take(1).uppercase(),
-                        style = MaterialTheme.typography.displayLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = PrimaryElectricPurple,
-                        fontSize = 72.sp
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showAvatarViewer = false
-                        onNavigateToEditProfile()
+                    // Header Bar
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 16.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(onClick = { showAvatarViewer = false }) {
+                            Icon(
+                                Icons.Default.Close,
+                                contentDescription = "Close",
+                                tint = Color.White
+                            )
+                        }
+
+                        Text(
+                            text = "PROFILE PICTURE",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            letterSpacing = 1.sp
+                        )
+
+                        Spacer(modifier = Modifier.size(48.dp))
                     }
-                ) {
-                    Text("Edit Photo", color = PrimaryElectricPurple, fontWeight = FontWeight.Bold)
+
+                    // Centered Circular Photo Preview
+                    Box(
+                        modifier = Modifier
+                            .size(300.dp)
+                            .border(
+                                width = 4.dp,
+                                brush = Brush.sweepGradient(
+                                    listOf(PrimaryElectricPurple, SecondaryCyan, TertiaryNeonGreen, PrimaryElectricPurple)
+                                ),
+                                shape = CircleShape
+                            )
+                            .padding(6.dp)
+                            .clip(CircleShape)
+                            .background(SurfaceContainerHigh)
+                            .clickable(enabled = false) {}, // Prevent dismiss when tapping image
+                        contentAlignment = Alignment.Center
+                    ) {
+                        val activeFullUrl = profileOriginalUrl ?: profileThumbnailUrl
+                        if (!activeFullUrl.isNullOrBlank()) {
+                            SubcomposeAsyncImage(
+                                model = ImageRequest.Builder(context)
+                                    .data(activeFullUrl)
+                                    .crossfade(true)
+                                    .build(),
+                                contentDescription = profileName,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clip(CircleShape),
+                                loading = {
+                                    Box(
+                                        modifier = Modifier.fillMaxSize().background(SurfaceContainerHigh),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        CircularProgressIndicator(
+                                            color = PrimaryElectricPurple,
+                                            modifier = Modifier.size(36.dp),
+                                            strokeWidth = 3.dp
+                                        )
+                                    }
+                                },
+                                error = {
+                                    Box(
+                                        modifier = Modifier.fillMaxSize().background(SurfaceContainerHigh),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = profileName.take(1).uppercase(),
+                                            style = MaterialTheme.typography.displayLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = PrimaryElectricPurple,
+                                            fontSize = 96.sp
+                                        )
+                                    }
+                                }
+                            )
+                        } else {
+                            Text(
+                                text = profileName.take(1).uppercase(),
+                                style = MaterialTheme.typography.displayLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = PrimaryElectricPurple,
+                                fontSize = 96.sp
+                            )
+                        }
+                    }
+
+                    // Subtitle / User Name
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.padding(bottom = 24.dp)
+                    ) {
+                        Text(
+                            text = profileName,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                        if (profileUsername.isNotBlank()) {
+                            Text(
+                                text = "@$profileUsername",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = SecondaryCyan
+                            )
+                        }
+                    }
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { showAvatarViewer = false }) {
-                    Text("Close", color = OnSurface)
-                }
-            },
-            containerColor = SurfaceContainer
-        )
+            }
+        }
     }
 }
 

@@ -128,7 +128,8 @@ fun ChatRoomScreen(
     val handleSend = {
         val text = inputText.trim()
         if (text.isNotEmpty()) {
-            socketService.sendMessage(content = text, isAnonymous = isAnonymous)
+            val sendAnonymous = isGroup && isAnonymous
+            socketService.sendMessage(content = text, isAnonymous = sendAnonymous)
             inputText = ""
         }
     }
@@ -225,6 +226,7 @@ fun ChatRoomScreen(
                 isAnonymous = isAnonymous,
                 onToggleAnonymous = { isAnonymous = !isAnonymous },
                 onSend = { handleSend() },
+                showAnonymousOption = isGroup,
                 modifier = Modifier.imePadding()
             )
         }
@@ -395,6 +397,7 @@ fun ChatInputBar(
     isAnonymous: Boolean,
     onToggleAnonymous: () -> Unit,
     onSend: () -> Unit,
+    showAnonymousOption: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     Surface(
@@ -404,7 +407,7 @@ fun ChatInputBar(
     ) {
         Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
             // Anonymous mode indicator
-            if (isAnonymous) {
+            if (showAnonymousOption && isAnonymous) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -424,20 +427,22 @@ fun ChatInputBar(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Anonymous Whisper Toggle Button
-                IconButton(
-                    onClick = onToggleAnonymous,
-                    colors = IconButtonDefaults.iconButtonColors(
-                        containerColor = if (isAnonymous) SecondaryCyan.copy(alpha = 0.2f) else SurfaceContainerHigh
-                    )
-                ) {
-                    Text(
-                        text = if (isAnonymous) "🎭" else "👤",
-                        fontSize = 18.sp
-                    )
-                }
+                // Anonymous Whisper Toggle Button (Only displayed in Group Chats)
+                if (showAnonymousOption) {
+                    IconButton(
+                        onClick = onToggleAnonymous,
+                        colors = IconButtonDefaults.iconButtonColors(
+                            containerColor = if (isAnonymous) SecondaryCyan.copy(alpha = 0.2f) else SurfaceContainerHigh
+                        )
+                    ) {
+                        Text(
+                            text = if (isAnonymous) "🎭" else "👤",
+                            fontSize = 18.sp
+                        )
+                    }
 
-                Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                }
 
                 // Input Box
                 OutlinedTextField(
@@ -446,7 +451,7 @@ fun ChatInputBar(
                     modifier = Modifier.weight(1f),
                     placeholder = {
                         Text(
-                            if (isAnonymous) "Whisper anonymously..." else "Type an ephemeral message...",
+                            if (showAnonymousOption && isAnonymous) "Whisper anonymously..." else "Type an ephemeral message...",
                             color = OnSurfaceVariant,
                             fontSize = 14.sp
                         )
