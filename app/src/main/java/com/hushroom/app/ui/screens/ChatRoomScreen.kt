@@ -108,7 +108,6 @@ fun ChatRoomScreen(
     val listState = rememberLazyListState()
 
     var inputText by remember { mutableStateOf("") }
-    var isAnonymous by remember { mutableStateOf(false) }
 
     // Join room on launch, leave on exit
     DisposableEffect(momentId) {
@@ -128,8 +127,7 @@ fun ChatRoomScreen(
     val handleSend = {
         val text = inputText.trim()
         if (text.isNotEmpty()) {
-            val sendAnonymous = isGroup && isAnonymous
-            socketService.sendMessage(content = text, isAnonymous = sendAnonymous)
+            socketService.sendMessage(content = text)
             inputText = ""
         }
     }
@@ -223,10 +221,7 @@ fun ChatRoomScreen(
             ChatInputBar(
                 text = inputText,
                 onTextChange = { inputText = it },
-                isAnonymous = isAnonymous,
-                onToggleAnonymous = { isAnonymous = !isAnonymous },
                 onSend = { handleSend() },
-                showAnonymousOption = isGroup,
                 modifier = Modifier.imePadding()
             )
         }
@@ -274,7 +269,7 @@ fun ChatRoomScreen(
                             fontSize = 14.sp
                         )
                         Text(
-                            "Send a whisper to start disappearing conversation",
+                            "Send a message to start disappearing conversation",
                             color = OnSurfaceVariant.copy(alpha = 0.7f),
                             fontSize = 12.sp
                         )
@@ -335,13 +330,13 @@ fun MessageBubble(message: ChatMessage) {
             .graphicsLayer { alpha = fadeProgress },
         horizontalAlignment = if (isOwn) Alignment.End else Alignment.Start
     ) {
-        // Sender Name if received message or anonymous
+        // Sender Name if received message
         if (!isOwn) {
             Text(
-                text = if (message.isAnonymous) "🎭 Someone" else message.senderName,
+                text = if (message.isAnonymous) "Someone" else message.senderName,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = if (message.isAnonymous) SecondaryCyan else PrimaryElectricPurple,
+                color = PrimaryElectricPurple,
                 modifier = Modifier.padding(start = 8.dp, bottom = 2.dp)
             )
         }
@@ -394,10 +389,7 @@ fun MessageBubble(message: ChatMessage) {
 fun ChatInputBar(
     text: String,
     onTextChange: (String) -> Unit,
-    isAnonymous: Boolean,
-    onToggleAnonymous: () -> Unit,
     onSend: () -> Unit,
-    showAnonymousOption: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     Surface(
@@ -405,86 +397,52 @@ fun ChatInputBar(
         color = SurfaceContainerLowest,
         border = androidx.compose.foundation.BorderStroke(1.dp, OutlineColor.copy(alpha = 0.3f))
     ) {
-        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-            // Anonymous mode indicator
-            if (showAnonymousOption && isAnonymous) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Input Box
+            OutlinedTextField(
+                value = text,
+                onValueChange = onTextChange,
+                modifier = Modifier.weight(1f),
+                placeholder = {
                     Text(
-                        text = "🎭 Anonymous mode active: Sender will show as 'Someone'",
-                        fontSize = 11.sp,
-                        color = SecondaryCyan,
-                        fontWeight = FontWeight.Medium
+                        "Type an ephemeral message...",
+                        color = OnSurfaceVariant,
+                        fontSize = 14.sp
                     )
-                }
-            }
+                },
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = SurfaceContainerHigh,
+                    unfocusedContainerColor = SurfaceContainer,
+                    focusedBorderColor = PrimaryElectricPurple,
+                    unfocusedBorderColor = OutlineColor,
+                    focusedTextColor = OnSurface,
+                    unfocusedTextColor = OnSurface
+                ),
+                shape = RoundedCornerShape(22.dp),
+                maxLines = 4
+            )
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // Anonymous Whisper Toggle Button (Only displayed in Group Chats)
-                if (showAnonymousOption) {
-                    IconButton(
-                        onClick = onToggleAnonymous,
-                        colors = IconButtonDefaults.iconButtonColors(
-                            containerColor = if (isAnonymous) SecondaryCyan.copy(alpha = 0.2f) else SurfaceContainerHigh
-                        )
-                    ) {
-                        Text(
-                            text = if (isAnonymous) "🎭" else "👤",
-                            fontSize = 18.sp
-                        )
-                    }
+            Spacer(modifier = Modifier.width(8.dp))
 
-                    Spacer(modifier = Modifier.width(8.dp))
-                }
-
-                // Input Box
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = onTextChange,
-                    modifier = Modifier.weight(1f),
-                    placeholder = {
-                        Text(
-                            if (showAnonymousOption && isAnonymous) "Whisper anonymously..." else "Type an ephemeral message...",
-                            color = OnSurfaceVariant,
-                            fontSize = 14.sp
-                        )
-                    },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = SurfaceContainerHigh,
-                        unfocusedContainerColor = SurfaceContainer,
-                        focusedBorderColor = PrimaryElectricPurple,
-                        unfocusedBorderColor = OutlineColor,
-                        focusedTextColor = OnSurface,
-                        unfocusedTextColor = OnSurface
-                    ),
-                    shape = RoundedCornerShape(22.dp),
-                    maxLines = 4
+            // Send Button
+            IconButton(
+                onClick = onSend,
+                enabled = text.trim().isNotEmpty(),
+                colors = IconButtonDefaults.iconButtonColors(
+                    containerColor = PrimaryElectricPurple,
+                    disabledContainerColor = SurfaceContainerHigh
                 )
-
-                Spacer(modifier = Modifier.width(8.dp))
-
-                // Send Button
-                IconButton(
-                    onClick = onSend,
-                    enabled = text.trim().isNotEmpty(),
-                    colors = IconButtonDefaults.iconButtonColors(
-                        containerColor = PrimaryElectricPurple,
-                        disabledContainerColor = SurfaceContainerHigh
-                    )
-                ) {
-                    Icon(
-                        Icons.AutoMirrored.Filled.Send,
-                        contentDescription = "Send",
-                        tint = if (text.trim().isNotEmpty()) OnPrimary else OnSurfaceVariant
-                    )
-                }
+            ) {
+                Icon(
+                    Icons.AutoMirrored.Filled.Send,
+                    contentDescription = "Send",
+                    tint = if (text.trim().isNotEmpty()) OnPrimary else OnSurfaceVariant
+                )
             }
         }
     }
