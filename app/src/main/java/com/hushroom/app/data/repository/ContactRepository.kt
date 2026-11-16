@@ -296,10 +296,24 @@ class ContactRepository(
         customTitle: String? = null
     ): String = withContext(Dispatchers.IO) {
         val currentUserId = sessionManager.currentUser?.id ?: "usr_local_test_1"
-        val memberIds = contacts.map { it.userId ?: it.id }
-        val allMembers = listOf(currentUserId) + memberIds
-        val title = customTitle ?: contacts.take(3).joinToString(", ") { it.name } +
-                if (contacts.size > 3) " +${contacts.size - 3}" else ""
+        val memberIds = contacts.mapNotNull { contact ->
+            (contact.userId ?: contact.id).takeIf { it.isNotBlank() }
+        }
+        val allMembers = (listOf(currentUserId) + memberIds).distinct()
+        val allMembersSet = allMembers.toSet()
+
+        // Check if a group chat with the exact same members already exists locally
+        val existingGroup = sessionManager.getGroupChats().find { group ->
+            group.memberIds.isNotEmpty() && group.memberIds.toSet() == allMembersSet
+        }
+
+        if (existingGroup != null) {
+            updateLastInteraction(existingGroup.id, System.currentTimeMillis())
+            return@withContext existingGroup.id
+        }
+
+        val title = customTitle ?: (contacts.take(3).joinToString(", ") { it.name } +
+                if (contacts.size > 3) " +${contacts.size - 3}" else "")
 
         var momentId = "group_${UUID.randomUUID()}"
 
@@ -315,6 +329,12 @@ class ContactRepository(
             }
         } catch (e: Exception) {
             Log.w(TAG, "resolveGroupMoment error, fallback to local group: ${e.message}")
+        }
+
+        val existingGroupById = sessionManager.getGroupChats().find { it.id == momentId }
+        if (existingGroupById != null) {
+            updateLastInteraction(existingGroupById.id, System.currentTimeMillis())
+            return@withContext existingGroupById.id
         }
 
         val groupChat = GroupChat(

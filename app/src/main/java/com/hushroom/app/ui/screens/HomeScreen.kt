@@ -300,13 +300,15 @@ fun HomeScreen(
                 onNavigateToChat(momentId, contact.name, false)
             }
         } else if (selectedContacts.size > 1) {
-            // Create group chat
+            // Create group chat or open existing matching group
             scope.launch {
                 val groupTitle = selectedContacts.take(3).joinToString(", ") { it.name } +
                         if (selectedContacts.size > 3) " +${selectedContacts.size - 3}" else ""
                 val momentId = contactRepo.resolveGroupMoment(selectedContacts.toList(), groupTitle)
+                val existingGroup = contactRepo.getGroupChats().find { it.id == momentId }
+                val titleToUse = existingGroup?.title ?: groupTitle
                 selectedContacts.clear()
-                onNavigateToChat(momentId, groupTitle, true)
+                onNavigateToChat(momentId, titleToUse, true)
             }
         }
     }
