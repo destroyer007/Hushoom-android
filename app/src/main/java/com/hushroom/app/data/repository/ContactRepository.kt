@@ -144,7 +144,7 @@ class ContactRepository(
                         userId = matchedFriend.userId,
                         username = matchedFriend.username ?: contact.name.lowercase().replace(" ", "_"),
                         avatarUrl = sanitizedAvatar,
-                        isOnline = true
+                        isOnline = false
                     )
                 )
             } else {
@@ -165,7 +165,7 @@ class ContactRepository(
                     isRegistered = true,
                     userId = friend.userId,
                     username = friend.username,
-                    isOnline = true
+                    isOnline = false
                 )
                 result.add(0, friendContact)
             }
@@ -194,7 +194,7 @@ class ContactRepository(
                 isRegistered = true,
                 userId = "uuid_alex_123",
                 username = "arivera",
-                isOnline = true
+                isOnline = false
             ),
             Contact(
                 id = "seed_usr_sora",
@@ -203,7 +203,7 @@ class ContactRepository(
                 isRegistered = true,
                 userId = "uuid_sora_456",
                 username = "sora",
-                isOnline = true
+                isOnline = false
             ),
             Contact(
                 id = "seed_usr_liam",
@@ -221,7 +221,7 @@ class ContactRepository(
                 isRegistered = true,
                 userId = "uuid_elena_321",
                 username = "elena",
-                isOnline = true
+                isOnline = false
             ),
             // Unregistered contacts that should appear under "Invite"
             Contact(

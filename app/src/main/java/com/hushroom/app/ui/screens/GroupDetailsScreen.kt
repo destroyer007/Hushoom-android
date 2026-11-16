@@ -67,6 +67,7 @@ import com.hushroom.app.ui.theme.SurfaceBackground
 import com.hushroom.app.ui.theme.SurfaceContainer
 import com.hushroom.app.ui.theme.SurfaceContainerHigh
 import com.hushroom.app.ui.theme.TertiaryNeonGreen
+import androidx.compose.runtime.collectAsState
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -82,7 +83,10 @@ fun GroupDetailsScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val apiService = HushroomApp.instance.apiClient.apiService
+    val app = HushroomApp.instance
+    val apiService = app.apiClient.apiService
+    val socketService = app.socketService
+    val onlineUserIds by socketService.onlineUserIds.collectAsState()
 
     var details by remember { mutableStateOf<MomentDetailsDto?>(null) }
     var isLoading by remember { mutableStateOf(true) }
@@ -355,18 +359,20 @@ fun GroupDetailsScreen(
                                         }
                                     }
 
+                                    val isMemberOnline = member.isMe || member.isOnline || (member.id.isNotEmpty() && onlineUserIds.contains(member.id))
+
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Box(
                                             modifier = Modifier
                                                 .size(8.dp)
                                                 .clip(CircleShape)
-                                                .background(if (member.isOnline) TertiaryNeonGreen else OnSurfaceVariant.copy(alpha = 0.5f))
+                                                .background(if (isMemberOnline) TertiaryNeonGreen else OnSurfaceVariant.copy(alpha = 0.5f))
                                         )
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
-                                            text = if (member.isOnline) "Online" else "Offline",
+                                            text = if (isMemberOnline) "Online" else "Offline",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = if (member.isOnline) TertiaryNeonGreen else OnSurfaceVariant
+                                            color = if (isMemberOnline) TertiaryNeonGreen else OnSurfaceVariant
                                         )
                                     }
 

@@ -150,6 +150,7 @@ fun HomeScreen(
     val sessionManager = app.sessionManager
 
     val isSocketConnected by socketService.isConnected.collectAsState()
+    val onlineUserIds by socketService.onlineUserIds.collectAsState()
 
     var contacts by remember { mutableStateOf<List<Contact>>(emptyList()) }
     var groupChats by remember { mutableStateOf<List<GroupChat>>(emptyList()) }
@@ -221,7 +222,7 @@ fun HomeScreen(
         contacts.filter { it.isRegistered }
     }
 
-    val allHomeItems = remember(registeredContacts, groupChats) {
+    val allHomeItems = remember(registeredContacts, groupChats, onlineUserIds) {
         val items = mutableListOf<HomeChatItem>()
 
         // 1. Group Chats
@@ -248,6 +249,7 @@ fun HomeScreen(
             val lastInteraction = contactRepo.getLastInteraction(contactKey)
             val lastPreview = contactRepo.getLastMessagePreview(contactKey)
             val sub = lastPreview ?: (c.username?.let { "@$it" } ?: c.phone)
+            val isUserOnline = (c.userId != null && onlineUserIds.contains(c.userId)) || c.isOnline
             items.add(
                 HomeChatItem(
                     id = contactKey,
@@ -255,7 +257,7 @@ fun HomeScreen(
                     isGroup = false,
                     contact = c,
                     avatarUrl = c.avatarUrl,
-                    isOnline = c.isOnline,
+                    isOnline = isUserOnline,
                     lastInteractionTime = lastInteraction,
                     lastMessagePreview = lastPreview,
                     subtitleText = sub

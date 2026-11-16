@@ -77,6 +77,7 @@ import com.hushroom.app.ui.theme.OnSurface
 import com.hushroom.app.ui.theme.OnSurfaceVariant
 import com.hushroom.app.ui.theme.OutlineColor
 import com.hushroom.app.ui.theme.PrimaryElectricPurple
+import androidx.compose.runtime.collectAsState
 import com.hushroom.app.ui.theme.SecondaryCyan
 import com.hushroom.app.ui.theme.SurfaceBackground
 import com.hushroom.app.ui.theme.SurfaceContainer
@@ -101,6 +102,8 @@ fun FriendProfileScreen(
     val apiService = app.apiClient.apiService
     val contactRepo = app.contactRepository
     val sessionManager = app.sessionManager
+    val socketService = app.socketService
+    val onlineUserIds by socketService.onlineUserIds.collectAsState()
 
     var profile by remember { mutableStateOf<FriendPublicProfile?>(null) }
     var commonGroups by remember { mutableStateOf<List<CommonGroupDto>>(emptyList()) }
@@ -397,7 +400,8 @@ fun FriendProfileScreen(
                                 }
                             }
 
-                            if (profile?.isOnline == true) {
+                            val isProfileOnline = (profile?.userId != null && onlineUserIds.contains(profile?.userId)) || profile?.isOnline == true
+                            if (isProfileOnline) {
                                 Box(
                                     modifier = Modifier
                                         .size(16.dp)
