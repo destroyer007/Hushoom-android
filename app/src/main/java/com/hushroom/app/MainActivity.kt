@@ -16,7 +16,9 @@ import com.hushroom.app.ui.screens.ChatRoomScreen
 import com.hushroom.app.ui.screens.CloseFriendsScreen
 import com.hushroom.app.ui.screens.CreateMomentScreen
 import com.hushroom.app.ui.screens.FriendListScreen
+import com.hushroom.app.ui.screens.FriendProfileScreen
 import com.hushroom.app.ui.screens.FriendRequestsScreen
+import com.hushroom.app.ui.screens.GroupDetailsScreen
 import com.hushroom.app.ui.screens.HomeScreen
 import com.hushroom.app.ui.screens.LoginScreen
 import com.hushroom.app.ui.screens.MomentRoomScreen
@@ -59,6 +61,12 @@ class MainActivity : ComponentActivity() {
                             },
                             onNavigateToProfile = { navController.navigate(Screen.Profile.route) },
                             onNavigateToAddFriends = { navController.navigate(Screen.AddFriends.route) },
+                            onNavigateToFriendProfile = { userId ->
+                                navController.navigate(Screen.FriendProfile.createRoute(userId))
+                            },
+                            onNavigateToGroupDetails = { momentId ->
+                                navController.navigate(Screen.GroupDetails.createRoute(momentId))
+                            },
                             onLogout = {
                                 navController.navigate(Screen.Login.route) {
                                     popUpTo(0) { inclusive = true }
@@ -94,7 +102,13 @@ class MainActivity : ComponentActivity() {
                             momentId = momentId,
                             title = title,
                             isGroup = isGroup,
-                            onBack = { navController.popBackStack() }
+                            onBack = { navController.popBackStack() },
+                            onNavigateToFriendProfile = { userId ->
+                                navController.navigate(Screen.FriendProfile.createRoute(userId))
+                            },
+                            onNavigateToGroupDetails = { mId ->
+                                navController.navigate(Screen.GroupDetails.createRoute(mId))
+                            }
                         )
                     }
 
@@ -142,7 +156,10 @@ class MainActivity : ComponentActivity() {
                     composable(Screen.FriendList.route) {
                         FriendListScreen(
                             onBack = { navController.popBackStack() },
-                            onNavigateToAddFriends = { navController.navigate(Screen.AddFriends.route) }
+                            onNavigateToAddFriends = { navController.navigate(Screen.AddFriends.route) },
+                            onNavigateToFriendProfile = { userId ->
+                                navController.navigate(Screen.FriendProfile.createRoute(userId))
+                            }
                         )
                     }
 
@@ -154,19 +171,61 @@ class MainActivity : ComponentActivity() {
 
                     composable(Screen.CloseFriends.route) {
                         CloseFriendsScreen(
-                            onBack = { navController.popBackStack() }
+                            onBack = { navController.popBackStack() },
+                            onNavigateToFriendProfile = { userId ->
+                                navController.navigate(Screen.FriendProfile.createRoute(userId))
+                            }
                         )
                     }
 
                     composable(Screen.BlockedUsers.route) {
                         BlockedUsersScreen(
-                            onBack = { navController.popBackStack() }
+                            onBack = { navController.popBackStack() },
+                            onNavigateToFriendProfile = { userId ->
+                                navController.navigate(Screen.FriendProfile.createRoute(userId))
+                            }
                         )
                     }
 
                     composable(Screen.AddFriends.route) {
                         AddFriendsScreen(
-                            onBack = { navController.popBackStack() }
+                            onBack = { navController.popBackStack() },
+                            onNavigateToFriendProfile = { userId ->
+                                navController.navigate(Screen.FriendProfile.createRoute(userId))
+                            }
+                        )
+                    }
+
+                    composable(
+                        route = Screen.FriendProfile.route,
+                        arguments = listOf(navArgument("userId") { type = NavType.StringType })
+                    ) { backStackEntry ->
+                        val userId = backStackEntry.arguments?.getString("userId") ?: ""
+                        FriendProfileScreen(
+                            userId = userId,
+                            onBack = { navController.popBackStack() },
+                            onNavigateToChat = { momentId, title, isGroup ->
+                                navController.navigate(
+                                    Screen.ChatRoom.createRoute(momentId, title, isGroup)
+                                )
+                            }
+                        )
+                    }
+
+                    composable(
+                        route = Screen.GroupDetails.route,
+                        arguments = listOf(navArgument("momentId") { type = NavType.StringType })
+                    ) { backStackEntry ->
+                        val momentId = backStackEntry.arguments?.getString("momentId") ?: ""
+                        GroupDetailsScreen(
+                            momentId = momentId,
+                            onBack = { navController.popBackStack() },
+                            onNavigateToFriendProfile = { userId ->
+                                navController.navigate(Screen.FriendProfile.createRoute(userId))
+                            },
+                            onLeaveGroup = {
+                                navController.popBackStack(Screen.Home.route, false)
+                            }
                         )
                     }
                 }

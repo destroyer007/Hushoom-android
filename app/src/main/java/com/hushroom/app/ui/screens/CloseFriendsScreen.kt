@@ -2,6 +2,7 @@ package com.hushroom.app.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -61,7 +62,8 @@ import com.hushroom.app.ui.theme.SurfaceContainerHigh
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CloseFriendsScreen(
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onNavigateToFriendProfile: (userId: String) -> Unit = {}
 ) {
     val apiService = HushroomApp.instance.apiClient.apiService
     var friends by remember { mutableStateOf<List<CloseFriendDto>>(emptyList()) }
@@ -211,6 +213,7 @@ fun CloseFriendsScreen(
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(SurfaceContainer)
                                 .border(1.dp, OutlineColor, RoundedCornerShape(14.dp))
+                                .clickable { onNavigateToFriendProfile(item.userId) }
                                 .padding(12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {

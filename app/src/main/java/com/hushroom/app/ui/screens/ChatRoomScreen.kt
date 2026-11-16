@@ -12,6 +12,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -99,15 +100,33 @@ fun ChatRoomScreen(
     momentId: String,
     title: String,
     isGroup: Boolean = false,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onNavigateToFriendProfile: (userId: String) -> Unit = {},
+    onNavigateToGroupDetails: (momentId: String) -> Unit = {}
 ) {
     val app = HushroomApp.instance
+    val apiService = app.apiClient.apiService
     val socketService = app.socketService
     val messages by socketService.messages.collectAsState()
     val isConnected by socketService.isConnected.collectAsState()
     val listState = rememberLazyListState()
 
     var inputText by remember { mutableStateOf("") }
+    var targetFriendId by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(momentId) {
+        if (!isGroup) {
+            try {
+                val res = apiService.getMomentDetails(momentId)
+                if (res.isSuccessful && res.body()?.moment?.members != null) {
+                    val otherMember = res.body()!!.moment!!.members.firstOrNull { !it.isMe }
+                    if (otherMember != null) {
+                        targetFriendId = otherMember.id
+                    }
+                }
+            } catch (_: Exception) {}
+        }
+    }
 
     // Join room on launch, leave on exit
     DisposableEffect(momentId) {
@@ -124,6 +143,16 @@ fun ChatRoomScreen(
         }
     }
 
+    val handleHeaderClick = {
+        if (isGroup) {
+            onNavigateToGroupDetails(momentId)
+        } else {
+            targetFriendId?.let { id ->
+                onNavigateToFriendProfile(id)
+            }
+        }
+    }
+
     val handleSend = {
         val text = inputText.trim()
         if (text.isNotEmpty()) {
@@ -137,7 +166,9 @@ fun ChatRoomScreen(
         topBar = {
             TopAppBar(
                 title = {
-                    Column {
+                    Column(
+                        modifier = Modifier.clickable { handleHeaderClick() }
+                    ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 text = title,
@@ -186,7 +217,9 @@ fun ChatRoomScreen(
                     Surface(
                         color = SurfaceContainerHigh,
                         shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.padding(end = 12.dp)
+                        modifier = Modifier
+                            .padding(end = 12.dp)
+                            .clickable { handleHeaderClick() }
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),

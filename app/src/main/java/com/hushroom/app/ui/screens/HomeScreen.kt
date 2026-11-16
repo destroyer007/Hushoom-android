@@ -138,6 +138,8 @@ fun HomeScreen(
     onNavigateToChat: (momentId: String, title: String, isGroup: Boolean) -> Unit,
     onNavigateToProfile: () -> Unit,
     onNavigateToAddFriends: () -> Unit = {},
+    onNavigateToFriendProfile: (userId: String) -> Unit = {},
+    onNavigateToGroupDetails: (momentId: String) -> Unit = {},
     onLogout: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -421,6 +423,16 @@ fun HomeScreen(
                                         }
                                     }
                                 },
+                                onAvatarClick = {
+                                    if (item.isGroup) {
+                                        onNavigateToGroupDetails(item.id)
+                                    } else {
+                                        val fId = contact?.userId ?: contact?.id ?: item.id
+                                        if (fId.isNotBlank()) {
+                                            onNavigateToFriendProfile(fId)
+                                        }
+                                    }
+                                },
                                 onToggleSelect = {
                                     if (contact != null) {
                                         if (isSelected) selectedContacts.remove(contact)
@@ -637,6 +649,7 @@ fun HomeChatItemCard(
     item: HomeChatItem,
     isSelected: Boolean,
     onItemClick: () -> Unit,
+    onAvatarClick: () -> Unit = {},
     onToggleSelect: () -> Unit
 ) {
     val timeAgo = remember(item.lastInteractionTime) { formatTimeAgo(item.lastInteractionTime) }
@@ -671,7 +684,8 @@ fun HomeChatItemCard(
                                 Brush.linearGradient(listOf(PrimaryElectricPurple, SecondaryCyan)),
                                 CircleShape
                             )
-                            .border(1.dp, OutlineColor, CircleShape),
+                            .border(1.dp, OutlineColor, CircleShape)
+                            .clickable { onAvatarClick() },
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -682,7 +696,9 @@ fun HomeChatItemCard(
                         )
                     }
                 } else {
-                    Box {
+                    Box(
+                        modifier = Modifier.clickable { onAvatarClick() }
+                    ) {
                         val initials = item.title.split(" ")
                             .take(2)
                             .mapNotNull { it.firstOrNull()?.uppercase() }

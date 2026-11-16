@@ -6,6 +6,7 @@ import android.util.Log
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -84,7 +85,8 @@ private const val PAGE_SIZE = 20
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddFriendsScreen(
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onNavigateToFriendProfile: (userId: String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -440,7 +442,8 @@ fun AddFriendsScreen(
                                     isRequested = isRequested,
                                     isAlreadyFriend = isAlreadyFriend,
                                     isPendingReceived = isPendingReceived,
-                                    onSendRequest = { handleSendRequest(user.user_id) }
+                                    onSendRequest = { handleSendRequest(user.user_id) },
+                                    onUserClick = { if (user.user_id.isNotBlank()) onNavigateToFriendProfile(user.user_id) }
                                 )
                             }
 
@@ -494,7 +497,8 @@ fun AddFriendsScreen(
                                     isRequested = false,
                                     isAlreadyFriend = true,
                                     isPendingReceived = false,
-                                    onSendRequest = {}
+                                    onSendRequest = {},
+                                    onUserClick = { if (user.user_id.isNotBlank()) onNavigateToFriendProfile(user.user_id) }
                                 )
                             }
                         }
@@ -555,7 +559,8 @@ fun AddFriendsScreen(
                                 request = req,
                                 isActioning = isActioning,
                                 onAccept = { handleAction(req.request_id, "accept") },
-                                onDeny = { handleAction(req.request_id, "reject") }
+                                onDeny = { handleAction(req.request_id, "reject") },
+                                onUserClick = { req.from_user_id?.let { id -> onNavigateToFriendProfile(id) } }
                             )
                         }
                     }
@@ -619,7 +624,8 @@ fun AddFriendsScreen(
                                 isRequested = isRequested,
                                 isAlreadyFriend = isAlreadyFriend,
                                 isPendingReceived = isPendingReceived,
-                                onSendRequest = { handleSendRequest(user.user_id) }
+                                onSendRequest = { handleSendRequest(user.user_id) },
+                                onUserClick = { if (user.user_id.isNotBlank()) onNavigateToFriendProfile(user.user_id) }
                             )
                         }
                     }
@@ -701,7 +707,8 @@ fun SearchUserRow(
     isRequested: Boolean,
     isAlreadyFriend: Boolean,
     isPendingReceived: Boolean,
-    onSendRequest: () -> Unit
+    onSendRequest: () -> Unit,
+    onUserClick: () -> Unit = {}
 ) {
     val name = user.name.takeIf { !it.isNullOrBlank() } ?: user.username
     val handle = "@${user.username}"
@@ -721,7 +728,8 @@ fun SearchUserRow(
                 .size(44.dp)
                 .clip(CircleShape)
                 .background(SurfaceContainerHigh)
-                .border(1.dp, PrimaryElectricPurple.copy(alpha = 0.4f), CircleShape),
+                .border(1.dp, PrimaryElectricPurple.copy(alpha = 0.4f), CircleShape)
+                .clickable { onUserClick() },
             contentAlignment = Alignment.Center
         ) {
             if (!user.profile_pic_url.isNullOrBlank()) {
@@ -844,7 +852,8 @@ fun PendingRequestRow(
     request: PendingRequestDto,
     isActioning: Boolean,
     onAccept: () -> Unit,
-    onDeny: () -> Unit
+    onDeny: () -> Unit,
+    onUserClick: () -> Unit = {}
 ) {
     val name = request.name.takeIf { !it.isNullOrBlank() } ?: request.username ?: "Unknown User"
     val handle = if (!request.username.isNullOrBlank()) "@${request.username}" else ""
@@ -863,7 +872,8 @@ fun PendingRequestRow(
                 .size(44.dp)
                 .clip(CircleShape)
                 .background(SurfaceContainerHigh)
-                .border(1.dp, PrimaryElectricPurple.copy(alpha = 0.4f), CircleShape),
+                .border(1.dp, PrimaryElectricPurple.copy(alpha = 0.4f), CircleShape)
+                .clickable { onUserClick() },
             contentAlignment = Alignment.Center
         ) {
             if (!request.profile_pic_url.isNullOrBlank()) {

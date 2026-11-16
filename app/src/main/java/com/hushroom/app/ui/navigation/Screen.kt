@@ -25,4 +25,12 @@ sealed class Screen(val route: String) {
     object MomentRoom : Screen("moment_room/{momentId}") {
         fun createRoute(momentId: String) = "moment_room/$momentId"
     }
+
+    object FriendProfile : Screen("friend_profile/{userId}") {
+        fun createRoute(userId: String) = "friend_profile/$userId"
+    }
+
+    object GroupDetails : Screen("group_details/{momentId}") {
+        fun createRoute(momentId: String) = "group_details/$momentId"
+    }
 }

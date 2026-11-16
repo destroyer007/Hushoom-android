@@ -63,7 +63,8 @@ import com.hushroom.app.ui.theme.SurfaceContainerHigh
 @Composable
 fun FriendListScreen(
     onBack: () -> Unit,
-    onNavigateToAddFriends: () -> Unit
+    onNavigateToAddFriends: () -> Unit,
+    onNavigateToFriendProfile: (userId: String) -> Unit = {}
 ) {
     val apiService = HushroomApp.instance.apiClient.apiService
     var friends by remember { mutableStateOf<List<FriendDto>>(emptyList()) }
@@ -223,7 +224,10 @@ fun FriendListScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(filteredFriends) { friend ->
-                        FriendItemRow(friend = friend)
+                        FriendItemRow(
+                            friend = friend,
+                            onClick = { onNavigateToFriendProfile(friend.userId) }
+                        )
                     }
                 }
             }
@@ -232,7 +236,10 @@ fun FriendListScreen(
 }
 
 @Composable
-fun FriendItemRow(friend: FriendDto) {
+fun FriendItemRow(
+    friend: FriendDto,
+    onClick: () -> Unit = {}
+) {
     val displayName = friend.name ?: friend.username ?: "User"
     val handle = friend.username?.let { "@$it" } ?: ""
 
@@ -242,6 +249,7 @@ fun FriendItemRow(friend: FriendDto) {
             .clip(RoundedCornerShape(14.dp))
             .background(SurfaceContainer)
             .border(1.dp, OutlineColor, RoundedCornerShape(14.dp))
+            .clickable { onClick() }
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

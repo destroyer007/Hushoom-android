@@ -117,4 +117,67 @@ interface HushroomApiService {
 
     @DELETE("api/v1/account/delete")
     suspend fun deleteAccount(): Response<Map<String, Any>>
+
+    @GET("api/v1/friends/{userId}/profile")
+    suspend fun getFriendProfile(
+        @Path("userId") userId: String
+    ): Response<com.hushroom.app.data.model.FriendProfileResponse>
+
+    @GET("api/v1/users/{userId}/common-groups")
+    suspend fun getCommonGroups(
+        @Path("userId") userId: String,
+        @Query("limit") limit: Int = 20
+    ): Response<com.hushroom.app.data.model.CommonGroupsResponse>
+
+    @GET("api/v1/friends/{userId}/mutual")
+    suspend fun getMutualFriends(
+        @Path("userId") userId: String,
+        @Query("limit") limit: Int = 50,
+        @Query("offset") offset: Int = 0
+    ): Response<com.hushroom.app.data.model.MutualFriendsResponse>
+
+    @PATCH("api/v1/connections/{userId}/close-circle")
+    suspend fun setCloseCircle(
+        @Path("userId") userId: String,
+        @Body request: com.hushroom.app.data.model.SetConnectionFlagRequest
+    ): Response<Map<String, Any>>
+
+    @PATCH("api/v1/connections/{userId}/mute")
+    suspend fun setFriendMuted(
+        @Path("userId") userId: String,
+        @Body request: com.hushroom.app.data.model.SetConnectionFlagRequest
+    ): Response<Map<String, Any>>
+
+    @PATCH("api/v1/connections/{userId}/block")
+    suspend fun setFriendBlocked(
+        @Path("userId") userId: String,
+        @Body request: com.hushroom.app.data.model.SetConnectionFlagRequest
+    ): Response<Map<String, Any>>
+
+    @POST("api/v1/friendships/remove")
+    suspend fun removeFriend(
+        @Body request: com.hushroom.app.data.model.RemoveFriendRequest
+    ): Response<Map<String, Any>>
+
+    @GET("api/v1/moments/{momentId}")
+    suspend fun getMomentDetails(
+        @Path("momentId") momentId: String
+    ): Response<com.hushroom.app.data.model.MomentDetailsResponse>
+
+    @PATCH("api/v1/moments/{momentId}/mute")
+    suspend fun setMomentMuted(
+        @Path("momentId") momentId: String,
+        @Body request: com.hushroom.app.data.model.SetConnectionFlagRequest
+    ): Response<Map<String, Any>>
+
+    @POST("api/v1/moments/{momentId}/report")
+    suspend fun reportMoment(
+        @Path("momentId") momentId: String,
+        @Body request: com.hushroom.app.data.model.ReportMomentRequest = com.hushroom.app.data.model.ReportMomentRequest()
+    ): Response<Map<String, Any>>
+
+    @POST("api/v1/moments/{momentId}/leave")
+    suspend fun leaveMoment(
+        @Path("momentId") momentId: String
+    ): Response<Map<String, Any>>
 }
