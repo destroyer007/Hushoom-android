@@ -8,7 +8,10 @@ import androidx.core.content.ContextCompat
 import com.hushroom.app.data.local.SessionManager
 import com.hushroom.app.data.model.Contact
 import com.hushroom.app.data.model.CreateMomentRequest
+import com.hushroom.app.data.model.FriendDto
+import com.hushroom.app.data.model.GroupChat
 import com.hushroom.app.data.remote.HushroomApiService
+import com.hushroom.app.utils.ImageUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.UUID
@@ -19,6 +22,30 @@ class ContactRepository(
     private val sessionManager: SessionManager
 ) {
     private val TAG = "ContactRepository"
+
+    fun getGroupChats(): List<GroupChat> {
+        return sessionManager.getGroupChats()
+    }
+
+    fun saveGroupChat(groupChat: GroupChat) {
+        sessionManager.saveGroupChat(groupChat)
+    }
+
+    fun updateLastInteraction(key: String, timestamp: Long = System.currentTimeMillis()) {
+        sessionManager.updateLastInteraction(key, timestamp)
+    }
+
+    fun getLastInteraction(key: String): Long {
+        return sessionManager.getLastInteraction(key)
+    }
+
+    fun saveLastMessagePreview(key: String, preview: String, timestamp: Long = System.currentTimeMillis()) {
+        sessionManager.saveLastMessagePreview(key, preview, timestamp)
+    }
+
+    fun getLastMessagePreview(key: String): String? {
+        return sessionManager.getLastMessagePreview(key)
+    }
 
     suspend fun getContacts(): List<Contact> = withContext(Dispatchers.IO) {
         val deviceContacts = mutableListOf<Contact>()
@@ -83,45 +110,76 @@ class ContactRepository(
         }
 
         // Try to fetch registered friends from the backend
-        val registeredMap = mutableMapOf<String, String>() // name/phone -> userId
+        val backendFriends = mutableListOf<FriendDto>()
+        val registeredMap = mutableMapOf<String, FriendDto>() // name/username -> FriendDto
+
         try {
             val response = apiService.getFriends()
             if (response.isSuccessful && response.body()?.friends != null) {
-                for (friend in response.body()!!.friends!!) {
-                    friend.name?.let { registeredMap[it.lowercase().trim()] = friend.userId }
-                    friend.username?.let { registeredMap[it.lowercase().trim()] = friend.userId }
+                val friendsList = response.body()!!.friends!!
+                backendFriends.addAll(friendsList)
+                for (friend in friendsList) {
+                    friend.name?.let { registeredMap[it.lowercase().trim()] = friend }
+                    friend.username?.let { registeredMap[it.lowercase().trim()] = friend }
                 }
             }
         } catch (e: Exception) {
-            Log.d(TAG, "Backend getFriends not reachable, using seed registered users: ${e.message}")
+            Log.d(TAG, "Backend getFriends not reachable: ${e.message}")
         }
 
-        // If no device contacts are available (e.g. running on emulator or empty contacts),
-        // supply curated demo contacts so the user can immediately test Hushroom!
-        if (deviceContacts.isEmpty()) {
-            return@withContext getSeedContacts()
-        }
+        val matchedFriendUserIds = mutableSetOf<String>()
+        val result = mutableListOf<Contact>()
 
-        // Match device contacts with registered users
-        val result = deviceContacts.map { contact ->
-            val matchId = registeredMap[contact.name.lowercase().trim()]
-            if (matchId != null) {
-                contact.copy(
-                    isRegistered = true,
-                    userId = matchId,
-                    username = contact.name.lowercase().replace(" ", "_"),
-                    isOnline = true
+        // 1. Process device contacts and match with backend friends
+        for (contact in deviceContacts) {
+            val matchedFriend = registeredMap[contact.name.lowercase().trim()]
+                ?: contact.username?.let { registeredMap[it.lowercase().trim()] }
+            if (matchedFriend != null) {
+                matchedFriendUserIds.add(matchedFriend.userId)
+                val sanitizedAvatar = ImageUtils.sanitizeImageUrl(matchedFriend.thumbnailUrl, sessionManager.baseUrl)
+                    ?: contact.avatarUrl
+                result.add(
+                    contact.copy(
+                        isRegistered = true,
+                        userId = matchedFriend.userId,
+                        username = matchedFriend.username ?: contact.name.lowercase().replace(" ", "_"),
+                        avatarUrl = sanitizedAvatar,
+                        isOnline = true
+                    )
                 )
             } else {
-                contact
+                result.add(contact)
             }
         }
 
-        // Ensure at least a few registered contacts exist for testing
+        // 2. Add backend friends that were NOT matched to device contacts
+        for (friend in backendFriends) {
+            if (!matchedFriendUserIds.contains(friend.userId)) {
+                val sanitizedAvatar = ImageUtils.sanitizeImageUrl(friend.thumbnailUrl, sessionManager.baseUrl)
+                val displayName = friend.name ?: friend.username ?: "Friend"
+                val friendContact = Contact(
+                    id = "friend_${friend.userId}",
+                    name = displayName,
+                    phone = friend.username?.let { "@$it" } ?: "",
+                    avatarUrl = sanitizedAvatar,
+                    isRegistered = true,
+                    userId = friend.userId,
+                    username = friend.username,
+                    isOnline = true
+                )
+                result.add(0, friendContact)
+            }
+        }
+
+        // 3. Fallback to seed contacts if no registered contacts exist anywhere
         val hasRegistered = result.any { it.isRegistered }
         if (!hasRegistered) {
-            val seeds = getSeedContacts().filter { it.isRegistered }
-            return@withContext seeds + result
+            if (deviceContacts.isEmpty()) {
+                return@withContext getSeedContacts()
+            } else {
+                val seeds = getSeedContacts().filter { it.isRegistered }
+                return@withContext seeds + result
+            }
         }
 
         return@withContext result
@@ -243,6 +301,8 @@ class ContactRepository(
         val title = customTitle ?: contacts.take(3).joinToString(", ") { it.name } +
                 if (contacts.size > 3) " +${contacts.size - 3}" else ""
 
+        var momentId = "group_${UUID.randomUUID()}"
+
         try {
             val res = apiService.createMoment(
                 CreateMomentRequest(
@@ -251,13 +311,22 @@ class ContactRepository(
                 )
             )
             if (res.isSuccessful && res.body()?.moment?.id != null) {
-                return@withContext res.body()!!.moment!!.id
+                momentId = res.body()!!.moment!!.id
             }
         } catch (e: Exception) {
             Log.w(TAG, "resolveGroupMoment error, fallback to local group: ${e.message}")
         }
 
-        return@withContext "group_${UUID.randomUUID()}"
+        val groupChat = GroupChat(
+            id = momentId,
+            title = title,
+            memberNames = contacts.map { it.name },
+            memberIds = allMembers,
+            lastInteractionTime = System.currentTimeMillis()
+        )
+        saveGroupChat(groupChat)
+
+        return@withContext momentId
     }
 
     private fun normalizePhoneNumber(phone: String): String {

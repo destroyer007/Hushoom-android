@@ -205,6 +205,7 @@ class SocketService(
 
         // Optimistically show message immediately in UI
         _messages.value = _messages.value + localMessage
+        sessionManager.saveLastMessagePreview(groupId, content)
 
         if (socket?.connected() == true) {
             val payload = JSONObject().apply {
@@ -271,6 +272,9 @@ class SocketService(
             }
 
             val msg = parseServerMessage(json, currentUserId)
+            if (msg.groupId.isNotEmpty()) {
+                sessionManager.saveLastMessagePreview(msg.groupId, msg.content)
+            }
 
             serviceScope.launch {
                 // If message already exists (from optimistic send), replace it with confirmed one; otherwise append
