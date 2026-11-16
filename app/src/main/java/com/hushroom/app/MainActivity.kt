@@ -13,6 +13,7 @@ import com.hushroom.app.ui.navigation.Screen
 import com.hushroom.app.ui.screens.AddFriendsScreen
 import com.hushroom.app.ui.screens.BlockedUsersScreen
 import com.hushroom.app.ui.screens.ChatRoomScreen
+import com.hushroom.app.ui.screens.CallOverlayScreen
 import com.hushroom.app.ui.screens.CloseFriendsScreen
 import com.hushroom.app.ui.screens.CreateMomentScreen
 import com.hushroom.app.ui.screens.FriendListScreen
@@ -37,6 +38,8 @@ class MainActivity : ComponentActivity() {
                 val navController = rememberNavController()
                 val isLoggedIn = HushroomApp.instance.sessionManager.isLoggedIn
                 val startDest = if (isLoggedIn) Screen.Home.route else Screen.Login.route
+
+                CallOverlayScreen()
 
                 NavHost(
                     navController = navController,

@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -214,35 +215,23 @@ fun ChatRoomScreen(
                     }
                 },
                 actions = {
-                    Surface(
-                        color = SurfaceContainerHigh,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .padding(end = 12.dp)
-                            .clickable { handleHeaderClick() }
+                    IconButton(
+                        onClick = {
+                            val target = if (!isGroup && targetFriendId != null) targetFriendId!! else momentId
+                            app.audioCallManager.startCall(
+                                targetId = target,
+                                title = title,
+                                isGroup = isGroup
+                            )
+                        },
+                        modifier = Modifier.padding(end = 8.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                Icons.Default.Timer,
-                                contentDescription = null,
-                                tint = SecondaryCyan,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            val autoDeleteText = remember(messages) {
-                                val sampleMsg = messages.firstOrNull { it.totalLifetimeSeconds > 0 }
-                                if (sampleMsg != null) "${sampleMsg.totalLifetimeSeconds}s auto-delete" else "Auto-delete active"
-                            }
-                            Text(
-                                autoDeleteText,
-                                fontSize = 11.sp,
-                                color = SecondaryCyan,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
+                        Icon(
+                            Icons.Default.Phone,
+                            contentDescription = "Audio Call",
+                            tint = SecondaryCyan,
+                            modifier = Modifier.size(24.dp)
+                        )
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(

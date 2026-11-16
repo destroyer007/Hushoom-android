@@ -12,8 +12,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -42,6 +46,22 @@ class SocketService(
 
     private val _onlineUserIds = MutableStateFlow<Set<String>>(emptySet())
     val onlineUserIds: StateFlow<Set<String>> = _onlineUserIds.asStateFlow()
+
+    // Call Signaling Flows
+    private val _incomingCallFlow = MutableSharedFlow<IncomingCallData>(extraBufferCapacity = 10)
+    val incomingCallFlow: SharedFlow<IncomingCallData> = _incomingCallFlow.asSharedFlow()
+
+    private val _callAcceptedFlow = MutableSharedFlow<CallAcceptedData>(extraBufferCapacity = 10)
+    val callAcceptedFlow: SharedFlow<CallAcceptedData> = _callAcceptedFlow.asSharedFlow()
+
+    private val _callEndedFlow = MutableSharedFlow<CallEndedData>(extraBufferCapacity = 10)
+    val callEndedFlow: SharedFlow<CallEndedData> = _callEndedFlow.asSharedFlow()
+
+    private val _audioChunkFlow = MutableSharedFlow<Pair<String, ByteArray>>(
+        extraBufferCapacity = 256,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST
+    )
+    val audioChunkFlow: SharedFlow<Pair<String, ByteArray>> = _audioChunkFlow.asSharedFlow()
 
     private var currentGroupId: String? = null
     private val serviceScope = CoroutineScope(Dispatchers.Main + Job())
@@ -142,6 +162,88 @@ class SocketService(
                     val uid = raw.optString("userId")
                     if (uid.isNotEmpty()) {
                         _onlineUserIds.value = _onlineUserIds.value - uid
+                    }
+                }
+
+                on("INCOMING_CALL") { args ->
+                    val raw = args.firstOrNull() as? JSONObject ?: return@on
+                    val callId = raw.optString("callId")
+                    val callerId = raw.optString("callerId")
+                    val callerName = raw.optString("callerName")
+                    val targetId = raw.optString("targetId")
+                    val isGroup = raw.optBoolean("isGroup", false)
+                    val title = raw.optString("title", "Audio Call")
+                    if (callId.isNotEmpty() && callerId != sessionManager.currentUser?.id) {
+                        _incomingCallFlow.tryEmit(IncomingCallData(callId, callerId, callerName, targetId, isGroup, title))
+                    }
+                }
+
+                on("CALL_INCOMING") { args ->
+                    val raw = args.firstOrNull() as? JSONObject ?: return@on
+                    val callId = raw.optString("sessionId", raw.optString("callId"))
+                    val callerId = raw.optString("callerId")
+                    val callerName = raw.optString("callerName", "Friend")
+                    val targetId = raw.optString("momentId", raw.optString("targetId"))
+                    val isGroup = raw.optBoolean("isGroup", false)
+                    val title = raw.optString("title", callerName)
+                    if (callId.isNotEmpty() && callerId != sessionManager.currentUser?.id) {
+                        _incomingCallFlow.tryEmit(IncomingCallData(callId, callerId, callerName, targetId, isGroup, title))
+                    }
+                }
+
+                on("CALL_INITIATED") { args ->
+                    val raw = args.firstOrNull() as? JSONObject ?: return@on
+                    val callId = raw.optString("callId")
+                    val callerId = raw.optString("callerId")
+                    val callerName = raw.optString("callerName")
+                    val targetId = raw.optString("targetId")
+                    val isGroup = raw.optBoolean("isGroup", false)
+                    val title = raw.optString("title", "Audio Call")
+                    if (callId.isNotEmpty() && callerId != sessionManager.currentUser?.id) {
+                        _incomingCallFlow.tryEmit(IncomingCallData(callId, callerId, callerName, targetId, isGroup, title))
+                    }
+                }
+
+                on("CALL_ACCEPTED") { args ->
+                    val raw = args.firstOrNull() as? JSONObject ?: return@on
+                    val callId = raw.optString("callId")
+                    val userId = raw.optString("userId")
+                    val userName = raw.optString("userName", "Participant")
+                    if (callId.isNotEmpty()) {
+                        _callAcceptedFlow.tryEmit(CallAcceptedData(callId, userId, userName))
+                    }
+                }
+
+                on("CALL_REJECTED") { args ->
+                    val raw = args.firstOrNull() as? JSONObject ?: return@on
+                    val callId = raw.optString("callId")
+                    val userId = raw.optString("userId")
+                    if (callId.isNotEmpty()) {
+                        _callEndedFlow.tryEmit(CallEndedData(callId, userId))
+                    }
+                }
+
+                on("CALL_ENDED") { args ->
+                    val raw = args.firstOrNull() as? JSONObject ?: return@on
+                    val callId = raw.optString("callId")
+                    val userId = raw.optString("userId")
+                    if (callId.isNotEmpty()) {
+                        _callEndedFlow.tryEmit(CallEndedData(callId, userId))
+                    }
+                }
+
+                on("AUDIO_CHUNK") { args ->
+                    val raw = args.firstOrNull() as? JSONObject ?: return@on
+                    val senderId = raw.optString("senderId")
+                    val dataBase64 = raw.optString("data")
+                    val myUserId = sessionManager.currentUser?.id ?: ""
+                    if (senderId.isNotEmpty() && !senderId.equals(myUserId, ignoreCase = true) && dataBase64.isNotEmpty()) {
+                        try {
+                            val pcmBytes = android.util.Base64.decode(dataBase64, android.util.Base64.NO_WRAP)
+                            _audioChunkFlow.tryEmit(Pair(senderId, pcmBytes))
+                        } catch (e: Exception) {
+                            Log.e(TAG, "Error decoding audio chunk", e)
+                        }
                     }
                 }
 
@@ -464,4 +566,104 @@ class SocketService(
     private fun formatCurrentTime(): String {
         return SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
     }
+
+    // Call signaling methods
+    fun emitCallInitiated(callId: String, targetId: String, isGroup: Boolean, title: String) {
+        val currentUser = sessionManager.currentUser
+        val payload = JSONObject().apply {
+            put("callId", callId)
+            put("targetId", targetId)
+            put("callerId", currentUser?.id ?: "")
+            put("callerName", currentUser?.name ?: currentUser?.username ?: "Friend")
+            put("isGroup", isGroup)
+            put("title", title)
+        }
+        socket?.emit("INITIATE_CALL", payload)
+        socket?.emit("CALL_INITIATED", payload)
+        Log.d(TAG, "INITIATE_CALL emitted: $payload")
+    }
+
+    fun emitCallAccepted(callId: String, targetId: String, callerId: String) {
+        val currentUser = sessionManager.currentUser
+        val payload = JSONObject().apply {
+            put("callId", callId)
+            put("targetId", targetId)
+            put("callerId", callerId)
+            put("userId", currentUser?.id ?: "")
+            put("userName", currentUser?.name ?: currentUser?.username ?: "Participant")
+        }
+        socket?.emit("ACCEPT_CALL", payload)
+        socket?.emit("CALL_ACCEPTED", payload)
+        Log.d(TAG, "ACCEPT_CALL emitted: $payload")
+    }
+
+    fun emitCallRejected(callId: String, targetId: String, callerId: String) {
+        val currentUser = sessionManager.currentUser
+        val payload = JSONObject().apply {
+            put("callId", callId)
+            put("targetId", targetId)
+            put("callerId", callerId)
+            put("userId", currentUser?.id ?: "")
+        }
+        socket?.emit("REJECT_CALL", payload)
+        socket?.emit("CALL_REJECTED", payload)
+    }
+
+    fun emitCallEnded(callId: String, targetId: String, callerId: String) {
+        val currentUser = sessionManager.currentUser
+        val payload = JSONObject().apply {
+            put("callId", callId)
+            put("targetId", targetId)
+            put("callerId", callerId)
+            put("userId", currentUser?.id ?: "")
+        }
+        socket?.emit("END_CALL", payload)
+        socket?.emit("CALL_ENDED", payload)
+    }
+
+    fun emitAudioChunk(callId: String, targetId: String, callerId: String, pcmBytes: ByteArray) {
+        val currentUser = sessionManager.currentUser
+        val base64 = android.util.Base64.encodeToString(pcmBytes, android.util.Base64.NO_WRAP)
+        val payload = JSONObject().apply {
+            put("callId", callId)
+            put("targetId", targetId)
+            put("callerId", callerId)
+            put("senderId", currentUser?.id ?: "")
+            put("data", base64)
+        }
+        socket?.emit("AUDIO_CHUNK", payload)
+    }
+
+    fun emitAudioChunk(callId: String, targetId: String, pcmBytes: ByteArray) {
+        val currentUser = sessionManager.currentUser
+        val base64 = android.util.Base64.encodeToString(pcmBytes, android.util.Base64.NO_WRAP)
+        val payload = JSONObject().apply {
+            put("callId", callId)
+            put("targetId", targetId)
+            put("senderId", currentUser?.id ?: "")
+            put("data", base64)
+        }
+        socket?.emit("AUDIO_CHUNK", payload)
+    }
 }
+
+data class IncomingCallData(
+    val callId: String,
+    val callerId: String,
+    val callerName: String,
+    val targetId: String,
+    val isGroup: Boolean,
+    val title: String
+)
+
+data class CallAcceptedData(
+    val callId: String,
+    val userId: String,
+    val userName: String
+)
+
+data class CallEndedData(
+    val callId: String,
+    val userId: String
+)
+

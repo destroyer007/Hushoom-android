@@ -483,7 +483,11 @@ fun FriendProfileScreen(
                                 label = "Call",
                                 tint = SecondaryCyan,
                                 onClick = {
-                                    Toast.makeText(context, "Initiating call to $displayName...", Toast.LENGTH_SHORT).show()
+                                    app.audioCallManager.startCall(
+                                        targetId = userId,
+                                        title = displayName,
+                                        isGroup = false
+                                    )
                                 }
                             )
                         }

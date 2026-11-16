@@ -8,6 +8,7 @@ import com.hushroom.app.data.local.SessionManager
 import com.hushroom.app.data.remote.ApiClient
 import com.hushroom.app.data.remote.SocketService
 import com.hushroom.app.data.repository.ContactRepository
+import com.hushroom.app.utils.AudioCallManager
 
 class HushroomApp : Application(), ImageLoaderFactory {
 
@@ -23,6 +24,9 @@ class HushroomApp : Application(), ImageLoaderFactory {
     lateinit var contactRepository: ContactRepository
         private set
 
+    lateinit var audioCallManager: AudioCallManager
+        private set
+
     override fun onCreate() {
         super.onCreate()
         instance = this
@@ -33,6 +37,7 @@ class HushroomApp : Application(), ImageLoaderFactory {
         apiClient = ApiClient(sessionManager)
         socketService = SocketService(sessionManager)
         contactRepository = ContactRepository(this, apiClient.apiService, sessionManager)
+        audioCallManager = AudioCallManager(this, socketService, sessionManager)
 
         // Connect socket on startup
         socketService.connect()
