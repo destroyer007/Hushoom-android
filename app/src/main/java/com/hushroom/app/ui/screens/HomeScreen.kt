@@ -314,13 +314,13 @@ fun HomeScreen(
     }
 
     Scaffold(
-        containerColor = SurfaceBackground,
+        containerColor = MaterialTheme.colorScheme.background,
         floatingActionButton = {
             if (selectedContacts.isNotEmpty()) {
                 ExtendedFloatingActionButton(
                     onClick = { handleStartChat() },
-                    containerColor = PrimaryElectricPurple,
-                    contentColor = OnPrimary,
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
                     icon = {
                         Icon(
                             if (selectedContacts.size > 1) Icons.Default.GroupAdd else Icons.Default.Send,
@@ -380,7 +380,7 @@ fun HomeScreen(
             // Home List
             if (isLoading) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = PrimaryElectricPurple)
+                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                 }
             } else {
                 if (filteredHomeItems.isEmpty()) {
@@ -393,8 +393,8 @@ fun HomeScreen(
                 } else {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         itemsIndexed(
                             items = filteredHomeItems,
@@ -490,7 +490,7 @@ fun TopHeader(
                 modifier = Modifier
                     .size(40.dp)
                     .background(
-                        Brush.linearGradient(listOf(PrimaryElectricPurple, SecondaryCyan)),
+                        MaterialTheme.colorScheme.primaryContainer,
                         CircleShape
                     )
                     .clickable { onProfileClick() },
@@ -499,8 +499,8 @@ fun TopHeader(
                 Icon(
                     imageVector = Icons.Default.Person,
                     contentDescription = "Profile",
-                    tint = Color.Black,
-                    modifier = Modifier.size(24.dp)
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(22.dp)
                 )
             }
 
@@ -508,13 +508,7 @@ fun TopHeader(
             Text(
                 text = "Hushroom",
                 style = TextStyle(
-                    brush = Brush.horizontalGradient(
-                        colors = listOf(
-                            PrimaryElectricPurple,
-                            SecondaryCyan,
-                            TertiaryNeonGreen
-                        )
-                    ),
+                    color = MaterialTheme.colorScheme.primary,
                     fontSize = 24.sp,
                     fontWeight = FontWeight.ExtraBold,
                     letterSpacing = (-0.5).sp
@@ -526,7 +520,7 @@ fun TopHeader(
             Icon(
                 Icons.Default.PersonAdd,
                 contentDescription = "Find Friends",
-                tint = PrimaryElectricPurple
+                tint = MaterialTheme.colorScheme.primary
             )
         }
     }
@@ -550,30 +544,30 @@ fun SearchBox(
             placeholder = {
                 Text(
                     "Search contacts or group chats...",
-                    color = OnSurfaceVariant,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 14.sp
                 )
             },
             leadingIcon = {
-                Icon(Icons.Default.Search, contentDescription = "Search", tint = PrimaryElectricPurple)
+                Icon(Icons.Default.Search, contentDescription = "Search", tint = MaterialTheme.colorScheme.primary)
             },
             trailingIcon = {
                 if (query.isNotEmpty()) {
                     IconButton(onClick = onClear) {
-                        Icon(Icons.Default.Clear, contentDescription = "Clear", tint = OnSurfaceVariant)
+                        Icon(Icons.Default.Clear, contentDescription = "Clear", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             },
             singleLine = true,
             colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = SurfaceContainerHigh,
-                unfocusedContainerColor = SurfaceContainer,
-                focusedBorderColor = PrimaryElectricPurple,
-                unfocusedBorderColor = OutlineColor,
-                focusedTextColor = OnSurface,
-                unfocusedTextColor = OnSurface
+                focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                focusedBorderColor = MaterialTheme.colorScheme.primary,
+                unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
+                focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                unfocusedTextColor = MaterialTheme.colorScheme.onSurface
             ),
-            shape = RoundedCornerShape(16.dp)
+            shape = RoundedCornerShape(14.dp)
         )
     }
 }
@@ -588,9 +582,9 @@ fun SelectedContactsBar(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 4.dp),
-        color = SurfaceContainerHigh,
+        color = MaterialTheme.colorScheme.surfaceVariant,
         shape = RoundedCornerShape(14.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, PrimaryElectricPurple.copy(alpha = 0.5f))
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f))
     ) {
         Column(modifier = Modifier.padding(10.dp)) {
             Row(
@@ -602,12 +596,12 @@ fun SelectedContactsBar(
                     text = "Creating Group Chat (${selected.size})",
                     fontWeight = FontWeight.Bold,
                     fontSize = 13.sp,
-                    color = PrimaryElectricPurple
+                    color = MaterialTheme.colorScheme.primary
                 )
                 Text(
                     text = "Tap contact to add/remove",
                     fontSize = 11.sp,
-                    color = OnSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
@@ -622,15 +616,15 @@ fun SelectedContactsBar(
                 ) { _, contact ->
                     Row(
                         modifier = Modifier
-                            .background(PrimaryContainer.copy(alpha = 0.35f), RoundedCornerShape(20.dp))
-                            .border(1.dp, PrimaryElectricPurple, RoundedCornerShape(20.dp))
+                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f), RoundedCornerShape(20.dp))
+                            .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f), RoundedCornerShape(20.dp))
                             .padding(horizontal = 10.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
                             text = contact.name,
                             fontSize = 12.sp,
-                            color = OnSurface
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Icon(
@@ -639,7 +633,7 @@ fun SelectedContactsBar(
                             modifier = Modifier
                                 .size(14.dp)
                                 .clickable { onRemove(contact) },
-                            tint = OnSurfaceVariant
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -663,15 +657,15 @@ fun HomeChatItemCard(
             .fillMaxWidth()
             .clickable { onItemClick() },
         colors = CardDefaults.cardColors(
-            containerColor = if (isSelected) PrimaryContainer.copy(alpha = 0.25f) else SurfaceContainer
+            containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f) else MaterialTheme.colorScheme.surface
         ),
-        border = if (isSelected) androidx.compose.foundation.BorderStroke(1.5.dp, PrimaryElectricPurple) else null,
+        border = if (isSelected) androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.12f)),
         shape = RoundedCornerShape(16.dp)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
+                .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -685,17 +679,17 @@ fun HomeChatItemCard(
                         modifier = Modifier
                             .size(46.dp)
                             .background(
-                                Brush.linearGradient(listOf(PrimaryElectricPurple, SecondaryCyan)),
+                                MaterialTheme.colorScheme.secondaryContainer,
                                 CircleShape
                             )
-                            .border(1.dp, OutlineColor, CircleShape)
+                            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f), CircleShape)
                             .clickable { onAvatarClick() },
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Default.Group,
                             contentDescription = "Group",
-                            tint = Color.Black,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
                             modifier = Modifier.size(24.dp)
                         )
                     }
@@ -718,25 +712,23 @@ fun HomeChatItemCard(
                                 modifier = Modifier
                                     .size(46.dp)
                                     .clip(CircleShape)
-                                    .border(1.dp, OutlineColor, CircleShape),
+                                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f), CircleShape),
                                 contentScale = ContentScale.Crop,
                                 error = {
                                     Box(
                                         modifier = Modifier
                                             .size(46.dp)
                                             .background(
-                                                Brush.linearGradient(
-                                                    listOf(SurfaceContainerHigh, PrimaryContainer.copy(alpha = 0.4f))
-                                                ),
+                                                MaterialTheme.colorScheme.surfaceVariant,
                                                 CircleShape
                                             )
-                                            .border(1.dp, OutlineColor, CircleShape),
+                                            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f), CircleShape),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Text(
                                             text = initials.ifEmpty { "U" },
                                             fontWeight = FontWeight.Bold,
-                                            color = PrimaryElectricPurple,
+                                            color = MaterialTheme.colorScheme.primary,
                                             fontSize = 16.sp
                                         )
                                     }
@@ -747,18 +739,16 @@ fun HomeChatItemCard(
                                 modifier = Modifier
                                     .size(46.dp)
                                     .background(
-                                        Brush.linearGradient(
-                                            listOf(SurfaceContainerHigh, PrimaryContainer.copy(alpha = 0.4f))
-                                        ),
+                                        MaterialTheme.colorScheme.surfaceVariant,
                                         CircleShape
                                     )
-                                    .border(1.dp, OutlineColor, CircleShape),
+                                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f), CircleShape),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = initials.ifEmpty { "U" },
                                     fontWeight = FontWeight.Bold,
-                                    color = PrimaryElectricPurple,
+                                    color = MaterialTheme.colorScheme.primary,
                                     fontSize = 16.sp
                                 )
                             }
@@ -768,8 +758,8 @@ fun HomeChatItemCard(
                             Box(
                                 modifier = Modifier
                                     .size(12.dp)
-                                    .background(TertiaryNeonGreen, CircleShape)
-                                    .border(2.dp, SurfaceContainer, CircleShape)
+                                    .background(MaterialTheme.colorScheme.tertiary, CircleShape)
+                                    .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape)
                                     .align(Alignment.BottomEnd)
                             )
                         }
@@ -784,20 +774,20 @@ fun HomeChatItemCard(
                             text = item.title,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 15.sp,
-                            color = OnSurface,
+                            color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1
                         )
                         if (item.isGroup) {
                             Spacer(modifier = Modifier.width(6.dp))
                             Surface(
-                                color = PrimaryElectricPurple.copy(alpha = 0.2f),
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f),
                                 shape = RoundedCornerShape(6.dp)
                             ) {
                                 Text(
                                     text = "GROUP",
                                     fontSize = 9.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = PrimaryElectricPurple,
+                                    color = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
                                 )
                             }
@@ -809,7 +799,7 @@ fun HomeChatItemCard(
                     Text(
                         text = item.subtitleText ?: "",
                         fontSize = 13.sp,
-                        color = OnSurfaceVariant,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1
                     )
                 }
@@ -825,7 +815,7 @@ fun HomeChatItemCard(
                     Text(
                         text = timeAgo,
                         fontSize = 11.sp,
-                        color = PrimaryElectricPurple,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontWeight = FontWeight.Medium
                     )
                 }
@@ -840,12 +830,12 @@ fun HomeChatItemCard(
                             modifier = Modifier
                                 .size(22.dp)
                                 .background(
-                                    if (isSelected) PrimaryElectricPurple else Color.Transparent,
+                                    if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
                                     CircleShape
                                 )
                                 .border(
                                     1.5.dp,
-                                    if (isSelected) PrimaryElectricPurple else OutlineColor,
+                                    if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
                                     CircleShape
                                 ),
                             contentAlignment = Alignment.Center
@@ -854,7 +844,7 @@ fun HomeChatItemCard(
                                 Icon(
                                     Icons.Default.Check,
                                     contentDescription = null,
-                                    tint = Color.Black,
+                                    tint = MaterialTheme.colorScheme.onPrimary,
                                     modifier = Modifier.size(14.dp)
                                 )
                             }
@@ -872,7 +862,7 @@ fun PermissionBanner(onGrant: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 6.dp),
-        colors = CardDefaults.cardColors(containerColor = SurfaceContainerHigh),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
         shape = RoundedCornerShape(12.dp)
     ) {
         Row(
@@ -887,22 +877,22 @@ fun PermissionBanner(onGrant: () -> Unit) {
                     "Sync Contacts",
                     fontWeight = FontWeight.Bold,
                     fontSize = 13.sp,
-                    color = PrimaryElectricPurple
+                    color = MaterialTheme.colorScheme.primary
                 )
                 Text(
                     "Allow contacts permission to chat with friends directly",
                     fontSize = 11.sp,
-                    color = OnSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             Spacer(modifier = Modifier.width(8.dp))
             Button(
                 onClick = onGrant,
-                colors = ButtonDefaults.buttonColors(containerColor = PrimaryElectricPurple),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                 shape = RoundedCornerShape(14.dp),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
             ) {
-                Text("Allow", fontSize = 12.sp, color = OnPrimary, fontWeight = FontWeight.Bold)
+                Text("Allow", fontSize = 12.sp, color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -918,7 +908,7 @@ fun EmptyState(message: String) {
     ) {
         Text(
             text = message,
-            color = OnSurfaceVariant,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 15.sp,
             fontWeight = FontWeight.Medium,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center
@@ -939,14 +929,14 @@ fun BackendSettingsDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
-            Text("Settings & Backend Config", fontWeight = FontWeight.Bold, color = OnSurface)
+            Text("Settings & Backend Config", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
                     "Tip: If testing on a physical phone, enter your PC's Wi-Fi IP (e.g. http://192.168.1.X:8000). For Android emulator, use http://10.0.2.2:8000.",
                     fontSize = 12.sp,
-                    color = SecondaryCyan
+                    color = MaterialTheme.colorScheme.secondary
                 )
                 OutlinedTextField(
                     value = url,
@@ -967,16 +957,16 @@ fun BackendSettingsDialog(
         confirmButton = {
             Button(
                 onClick = { onSave(url.trim(), name.trim()) },
-                colors = ButtonDefaults.buttonColors(containerColor = PrimaryElectricPurple)
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
             ) {
-                Text("Save", color = OnPrimary)
+                Text("Save", color = MaterialTheme.colorScheme.onPrimary)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel", color = OnSurfaceVariant)
+                Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
-        containerColor = SurfaceContainer
+        containerColor = MaterialTheme.colorScheme.surface
     )
 }

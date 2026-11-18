@@ -1,18 +1,19 @@
 package com.hushroom.app.ui.theme
 
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 
-private val DarkColorScheme = darkColorScheme(
-    primary = PrimaryElectricPurple,
+private val LightColorScheme = lightColorScheme(
+    primary = PrimaryEmerald,
     onPrimary = OnPrimary,
     primaryContainer = PrimaryContainer,
     onPrimaryContainer = OnPrimaryContainer,
-    secondary = SecondaryCyan,
+    secondary = SecondaryGold,
     onSecondary = OnSecondary,
     secondaryContainer = SecondaryContainer,
-    tertiary = TertiaryNeonGreen,
+    onSecondaryContainer = OnSecondaryContainer,
+    tertiary = TertiaryMint,
     onTertiary = OnTertiary,
     tertiaryContainer = TertiaryContainer,
     background = SurfaceBackground,
@@ -22,8 +23,9 @@ private val DarkColorScheme = darkColorScheme(
     surfaceVariant = SurfaceContainerHigh,
     onSurfaceVariant = OnSurfaceVariant,
     outline = OutlineColor,
-    error = ErrorNeon,
-    errorContainer = ErrorContainer
+    error = ErrorTone,
+    errorContainer = ErrorContainer,
+    onError = OnError
 )
 
 @Composable
@@ -31,7 +33,7 @@ fun HushroomTheme(
     content: @Composable () -> Unit
 ) {
     MaterialTheme(
-        colorScheme = DarkColorScheme,
+        colorScheme = LightColorScheme,
         typography = Typography,
         content = content
     )

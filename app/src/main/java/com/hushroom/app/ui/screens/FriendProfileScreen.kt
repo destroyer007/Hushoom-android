@@ -365,12 +365,12 @@ fun FriendProfileScreen(
                         Box(contentAlignment = Alignment.BottomEnd) {
                             Box(
                                 modifier = Modifier
-                                    .size(90.dp)
+                                    .size(116.dp)
                                     .clip(CircleShape)
                                     .background(SurfaceContainerHigh)
                                     .border(
-                                        2.dp,
-                                        if (isInCloseCircle) Color(0xFFF59E0B) else PrimaryElectricPurple,
+                                        2.5.dp,
+                                        if (isInCloseCircle) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary,
                                         CircleShape
                                     )
                                     .clickable {

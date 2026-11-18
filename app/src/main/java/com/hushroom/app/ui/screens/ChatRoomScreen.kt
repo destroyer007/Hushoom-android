@@ -175,14 +175,14 @@ fun ChatRoomScreen(
                                 text = title,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = OnSurface
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                             if (isGroup) {
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Icon(
                                     Icons.Default.Group,
                                     contentDescription = "Group",
-                                    tint = PrimaryElectricPurple,
+                                    tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(16.dp)
                                 )
                             }
@@ -192,7 +192,7 @@ fun ChatRoomScreen(
                                 modifier = Modifier
                                     .size(6.dp)
                                     .background(
-                                        if (isConnected) TertiaryNeonGreen else ErrorNeon,
+                                        if (isConnected) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error,
                                         CircleShape
                                     )
                             )
@@ -200,7 +200,7 @@ fun ChatRoomScreen(
                             Text(
                                 text = if (isConnected) "Live Ephemeral Chat" else "Offline Preview",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (isConnected) TertiaryNeonGreen else OnSurfaceVariant
+                                color = if (isConnected) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -210,7 +210,7 @@ fun ChatRoomScreen(
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "Back",
-                            tint = OnSurface
+                            tint = MaterialTheme.colorScheme.onSurface
                         )
                     }
                 },
@@ -229,13 +229,13 @@ fun ChatRoomScreen(
                         Icon(
                             Icons.Default.Phone,
                             contentDescription = "Audio Call",
-                            tint = SecondaryCyan,
+                            tint = MaterialTheme.colorScheme.secondary,
                             modifier = Modifier.size(24.dp)
                         )
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = SurfaceContainerLowest
+                    containerColor = MaterialTheme.colorScheme.surface
                 )
             )
         },
@@ -258,12 +258,12 @@ fun ChatRoomScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 8.dp),
-                color = SurfaceContainer.copy(alpha = 0.6f),
+                color = MaterialTheme.colorScheme.surfaceVariant,
                 shape = RoundedCornerShape(10.dp)
             ) {
                 Text(
                     text = "🔒 Ephemeral Room: Messages automatically blur & fade before being deleted.",
-                    color = OnSurfaceVariant,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 11.sp,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                 )
@@ -281,18 +281,18 @@ fun ChatRoomScreen(
                         Icon(
                             Icons.Default.Timer,
                             contentDescription = null,
-                            tint = PrimaryElectricPurple.copy(alpha = 0.5f),
+                            tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
                             modifier = Modifier.size(48.dp)
                         )
                         Spacer(modifier = Modifier.height(12.dp))
                         Text(
                             "No messages yet",
-                            color = OnSurfaceVariant,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 14.sp
                         )
                         Text(
                             "Send a message to start disappearing conversation",
-                            color = OnSurfaceVariant.copy(alpha = 0.7f),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                             fontSize = 12.sp
                         )
                     }
@@ -358,7 +358,7 @@ fun MessageBubble(message: ChatMessage) {
                 text = if (message.isAnonymous) "Someone" else message.senderName,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = PrimaryElectricPurple,
+                color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.padding(start = 8.dp, bottom = 2.dp)
             )
         }
@@ -376,16 +376,16 @@ fun MessageBubble(message: ChatMessage) {
                 )
                 .background(
                     if (isOwn) {
-                        Brush.linearGradient(listOf(PrimaryElectricPurple, PrimaryContainer))
+                        MaterialTheme.colorScheme.primaryContainer
                     } else {
-                        Brush.linearGradient(listOf(SurfaceContainerHigh, SurfaceContainer))
+                        MaterialTheme.colorScheme.surfaceVariant
                     }
                 )
                 .border(
                     1.dp,
-                    if (message.remainingSeconds <= 15) ErrorNeon.copy(alpha = fadingAlpha)
-                    else if (isOwn) PrimaryElectricPurple.copy(alpha = 0.4f)
-                    else OutlineColor.copy(alpha = 0.4f),
+                    if (message.remainingSeconds <= 15) MaterialTheme.colorScheme.error.copy(alpha = fadingAlpha)
+                    else if (isOwn) MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)
+                    else MaterialTheme.colorScheme.outline.copy(alpha = 0.2f),
                     RoundedCornerShape(
                         topStart = 16.dp,
                         topEnd = 16.dp,
@@ -393,14 +393,14 @@ fun MessageBubble(message: ChatMessage) {
                         bottomEnd = if (isOwn) 4.dp else 16.dp
                     )
                 )
-                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .padding(horizontal = 14.dp, vertical = 10.dp)
         ) {
             Column {
                 Text(
                     text = message.content,
-                    color = if (isOwn) OnPrimary else OnSurface,
-                    fontSize = 14.sp,
-                    lineHeight = 18.sp
+                    color = if (isOwn) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                    fontSize = 15.sp,
+                    lineHeight = 21.sp
                 )
             }
         }
@@ -416,8 +416,8 @@ fun ChatInputBar(
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        color = SurfaceContainerLowest,
-        border = androidx.compose.foundation.BorderStroke(1.dp, OutlineColor.copy(alpha = 0.3f))
+        color = MaterialTheme.colorScheme.surface,
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
     ) {
         Row(
             modifier = Modifier
@@ -433,19 +433,19 @@ fun ChatInputBar(
                 placeholder = {
                     Text(
                         "Type an ephemeral message...",
-                        color = OnSurfaceVariant,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 14.sp
                     )
                 },
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = SurfaceContainerHigh,
-                    unfocusedContainerColor = SurfaceContainer,
-                    focusedBorderColor = PrimaryElectricPurple,
-                    unfocusedBorderColor = OutlineColor,
-                    focusedTextColor = OnSurface,
-                    unfocusedTextColor = OnSurface
+                    focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
+                    focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                    unfocusedTextColor = MaterialTheme.colorScheme.onSurface
                 ),
-                shape = RoundedCornerShape(22.dp),
+                shape = RoundedCornerShape(20.dp),
                 maxLines = 4
             )
 
@@ -456,14 +456,14 @@ fun ChatInputBar(
                 onClick = onSend,
                 enabled = text.trim().isNotEmpty(),
                 colors = IconButtonDefaults.iconButtonColors(
-                    containerColor = PrimaryElectricPurple,
-                    disabledContainerColor = SurfaceContainerHigh
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant
                 )
             ) {
                 Icon(
                     Icons.AutoMirrored.Filled.Send,
                     contentDescription = "Send",
-                    tint = if (text.trim().isNotEmpty()) OnPrimary else OnSurfaceVariant
+                    tint = if (text.trim().isNotEmpty()) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }

@@ -102,14 +102,14 @@ fun CloseFriendsScreen(
                             "CLOSE FRIENDS",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = OnSurface,
+                            color = MaterialTheme.colorScheme.onSurface,
                             letterSpacing = 1.sp
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Icon(
                             Icons.Default.Star,
                             contentDescription = null,
-                            tint = Color(0xFFEC4899),
+                            tint = MaterialTheme.colorScheme.secondary,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -119,12 +119,12 @@ fun CloseFriendsScreen(
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "Back",
-                            tint = OnSurface
+                            tint = MaterialTheme.colorScheme.onSurface
                         )
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = SurfaceBackground
+                    containerColor = MaterialTheme.colorScheme.background
                 )
             )
         }
@@ -138,12 +138,12 @@ fun CloseFriendsScreen(
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
-                    placeholder = { Text("Search close friends...", color = OnSurfaceVariant) },
+                    placeholder = { Text("Search close friends...", color = MaterialTheme.colorScheme.onSurfaceVariant) },
                     leadingIcon = {
                         Icon(
                             Icons.Default.Search,
                             contentDescription = null,
-                            tint = OnSurfaceVariant
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     },
                     trailingIcon = {
@@ -152,21 +152,21 @@ fun CloseFriendsScreen(
                                 Icon(
                                     Icons.Default.Clear,
                                     contentDescription = "Clear",
-                                    tint = OnSurfaceVariant
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(14.dp),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = PrimaryElectricPurple,
-                        unfocusedBorderColor = OutlineColor,
-                        focusedContainerColor = SurfaceContainer,
-                        unfocusedContainerColor = SurfaceContainer,
-                        focusedTextColor = OnSurface,
-                        unfocusedTextColor = OnSurface
+                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
+                        focusedContainerColor = MaterialTheme.colorScheme.surface,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                        focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                        unfocusedTextColor = MaterialTheme.colorScheme.onSurface
                     )
                 )
             }
@@ -176,7 +176,7 @@ fun CloseFriendsScreen(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center
                 ) {
-                    CircularProgressIndicator(color = PrimaryElectricPurple)
+                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                 }
             } else if (filtered.isEmpty()) {
                 Box(
@@ -187,14 +187,14 @@ fun CloseFriendsScreen(
                         Icon(
                             Icons.Default.Star,
                             contentDescription = null,
-                            tint = Color(0xFFEC4899).copy(alpha = 0.5f),
+                            tint = MaterialTheme.colorScheme.secondary.copy(alpha = 0.5f),
                             modifier = Modifier.size(48.dp)
                         )
                         Spacer(modifier = Modifier.height(12.dp))
                         Text(
                             text = if (searchQuery.isNotEmpty()) "No close friends match your search" else "No close friends yet",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = OnSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -211,8 +211,8 @@ fun CloseFriendsScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(14.dp))
-                                .background(SurfaceContainer)
-                                .border(1.dp, OutlineColor, RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.surface)
+                                .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f), RoundedCornerShape(14.dp))
                                 .clickable { onNavigateToFriendProfile(item.userId) }
                                 .padding(12.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -221,15 +221,15 @@ fun CloseFriendsScreen(
                                 modifier = Modifier
                                     .size(44.dp)
                                     .clip(CircleShape)
-                                    .background(SurfaceContainerHigh)
-                                    .border(1.dp, Color(0xFFEC4899), CircleShape),
+                                    .background(MaterialTheme.colorScheme.secondaryContainer)
+                                    .border(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.5f), CircleShape),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = name.take(1).uppercase(),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color(0xFFEC4899)
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
                                 )
                             }
 
@@ -240,13 +240,13 @@ fun CloseFriendsScreen(
                                     text = name,
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = OnSurface
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                                 if (handle.isNotEmpty()) {
                                     Text(
                                         text = handle,
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = SecondaryCyan
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
@@ -254,7 +254,7 @@ fun CloseFriendsScreen(
                             Icon(
                                 Icons.Default.Star,
                                 contentDescription = "Close Friend",
-                                tint = Color(0xFFEC4899),
+                                tint = MaterialTheme.colorScheme.secondary,
                                 modifier = Modifier.size(20.dp)
                             )
                         }

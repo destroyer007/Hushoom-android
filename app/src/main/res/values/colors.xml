@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="black">#FF131316</color>
-    <color name="white">#FFE4E1E6</color>
-    <color name="primary">#FFDDB7FF</color>
-    <color name="secondary">#FF5DE6FF</color>
+    <color name="black">#FF111417</color>
+    <color name="white">#FFFFFFFF</color>
+    <color name="primary">#FF7E2F8A</color>
+    <color name="secondary">#FF8F5F22</color>
 </resources>

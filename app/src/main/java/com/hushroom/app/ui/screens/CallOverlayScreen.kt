@@ -178,14 +178,14 @@ fun IncomingCallContent(
                 modifier = Modifier
                     .size(100.dp)
                     .clip(CircleShape)
-                    .background(SurfaceContainerHigh)
-                    .border(3.dp, PrimaryElectricPurple, CircleShape),
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .border(2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     if (isGroup) Icons.Default.Group else Icons.Default.Person,
                     contentDescription = null,
-                    tint = PrimaryElectricPurple,
+                    tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(48.dp)
                 )
             }
@@ -195,7 +195,7 @@ fun IncomingCallContent(
             Text(
                 text = if (isGroup) "INCOMING GROUP CALL" else "INCOMING AUDIO CALL",
                 style = MaterialTheme.typography.labelMedium,
-                color = TertiaryNeonGreen,
+                color = MaterialTheme.colorScheme.tertiary,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 1.sp
             )
@@ -206,7 +206,7 @@ fun IncomingCallContent(
                 text = if (isGroup) title else callerName,
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold,
-                color = OnSurface
+                color = MaterialTheme.colorScheme.onSurface
             )
 
             if (isGroup) {
@@ -214,7 +214,7 @@ fun IncomingCallContent(
                 Text(
                     text = "Initiated by $callerName",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = SecondaryCyan
+                    color = MaterialTheme.colorScheme.secondary
                 )
             }
 
@@ -234,8 +234,8 @@ fun IncomingCallContent(
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 FloatingActionButton(
                     onClick = onDecline,
-                    containerColor = Color(0xFF93000A),
-                    contentColor = ErrorNeon,
+                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.error,
                     shape = CircleShape,
                     modifier = Modifier.size(68.dp)
                 ) {
@@ -246,15 +246,15 @@ fun IncomingCallContent(
                     )
                 }
                 Spacer(modifier = Modifier.height(8.dp))
-                Text("Cut", style = MaterialTheme.typography.labelLarge, color = ErrorNeon)
+                Text("Cut", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.error)
             }
 
             // Accept
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 FloatingActionButton(
                     onClick = onAccept,
-                    containerColor = TertiaryNeonGreen,
-                    contentColor = Color(0xFF003915),
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
                     shape = CircleShape,
                     modifier = Modifier.size(68.dp)
                 ) {
@@ -265,7 +265,7 @@ fun IncomingCallContent(
                     )
                 }
                 Spacer(modifier = Modifier.height(8.dp))
-                Text("Accept", style = MaterialTheme.typography.labelLarge, color = TertiaryNeonGreen)
+                Text("Accept", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             }
         }
     }
@@ -290,14 +290,14 @@ fun OutgoingCallContent(
                 modifier = Modifier
                     .size(100.dp)
                     .clip(CircleShape)
-                    .background(SurfaceContainerHigh)
-                    .border(3.dp, SecondaryCyan, CircleShape),
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .border(2.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.6f), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     if (isGroup) Icons.Default.Group else Icons.Default.Person,
                     contentDescription = null,
-                    tint = SecondaryCyan,
+                    tint = MaterialTheme.colorScheme.secondary,
                     modifier = Modifier.size(48.dp)
                 )
             }
@@ -307,7 +307,7 @@ fun OutgoingCallContent(
             Text(
                 text = "CALLING...",
                 style = MaterialTheme.typography.labelMedium,
-                color = SecondaryCyan,
+                color = MaterialTheme.colorScheme.secondary,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 1.sp
             )
@@ -318,7 +318,7 @@ fun OutgoingCallContent(
                 text = title,
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold,
-                color = OnSurface
+                color = MaterialTheme.colorScheme.onSurface
             )
 
             Spacer(modifier = Modifier.height(30.dp))
@@ -332,8 +332,8 @@ fun OutgoingCallContent(
         ) {
             FloatingActionButton(
                 onClick = onCut,
-                containerColor = Color(0xFF93000A),
-                contentColor = ErrorNeon,
+                containerColor = MaterialTheme.colorScheme.errorContainer,
+                contentColor = MaterialTheme.colorScheme.error,
                 shape = CircleShape,
                 modifier = Modifier.size(68.dp)
             ) {
@@ -344,7 +344,7 @@ fun OutgoingCallContent(
                 )
             }
             Spacer(modifier = Modifier.height(8.dp))
-            Text("Cut", style = MaterialTheme.typography.labelLarge, color = ErrorNeon)
+            Text("Cut", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.error)
         }
     }
 }
@@ -378,13 +378,13 @@ fun ActiveCallContent(
                 text = title,
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold,
-                color = OnSurface
+                color = MaterialTheme.colorScheme.onSurface
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = formattedTimer,
                 style = MaterialTheme.typography.titleMedium,
-                color = TertiaryNeonGreen,
+                color = MaterialTheme.colorScheme.tertiary,
                 fontWeight = FontWeight.Bold
             )
 
@@ -405,8 +405,8 @@ fun ActiveCallContent(
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 FloatingActionButton(
                     onClick = onSpeakerToggle,
-                    containerColor = if (isSpeakerOn) SecondaryCyan else SurfaceContainerHigh,
-                    contentColor = if (isSpeakerOn) Color(0xFF00363D) else OnSurface,
+                    containerColor = if (isSpeakerOn) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                    contentColor = if (isSpeakerOn) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
                     shape = CircleShape,
                     modifier = Modifier.size(56.dp)
                 ) {
@@ -420,7 +420,7 @@ fun ActiveCallContent(
                 Text(
                     text = if (isSpeakerOn) "Speaker ON" else "Speaker OFF",
                     style = MaterialTheme.typography.labelSmall,
-                    color = OnSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
@@ -428,8 +428,8 @@ fun ActiveCallContent(
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 FloatingActionButton(
                     onClick = onMuteToggle,
-                    containerColor = if (isMuted) PrimaryElectricPurple else SurfaceContainerHigh,
-                    contentColor = if (isMuted) Color(0xFF490080) else OnSurface,
+                    containerColor = if (isMuted) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                    contentColor = if (isMuted) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
                     shape = CircleShape,
                     modifier = Modifier.size(56.dp)
                 ) {
@@ -443,7 +443,7 @@ fun ActiveCallContent(
                 Text(
                     text = if (isMuted) "Muted" else "Mute",
                     style = MaterialTheme.typography.labelSmall,
-                    color = OnSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
@@ -451,8 +451,8 @@ fun ActiveCallContent(
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 FloatingActionButton(
                     onClick = onCut,
-                    containerColor = Color(0xFF93000A),
-                    contentColor = ErrorNeon,
+                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.error,
                     shape = CircleShape,
                     modifier = Modifier.size(68.dp)
                 ) {
@@ -463,7 +463,7 @@ fun ActiveCallContent(
                     )
                 }
                 Spacer(modifier = Modifier.height(6.dp))
-                Text("Cut", style = MaterialTheme.typography.labelMedium, color = ErrorNeon, fontWeight = FontWeight.Bold)
+                Text("Cut", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -479,7 +479,7 @@ fun EndedCallContent(title: String) {
         Icon(
             Icons.Default.CallEnd,
             contentDescription = null,
-            tint = ErrorNeon,
+            tint = MaterialTheme.colorScheme.error,
             modifier = Modifier.size(60.dp)
         )
         Spacer(modifier = Modifier.height(16.dp))
@@ -487,7 +487,7 @@ fun EndedCallContent(title: String) {
             text = "Call Ended",
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold,
-            color = OnSurface
+            color = MaterialTheme.colorScheme.onSurface
         )
     }
 }

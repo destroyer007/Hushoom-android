@@ -2,34 +2,42 @@ package com.hushroom.app.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Digital Bioluminescence - Ephemeral Pulse Design System
-val SurfaceBackground = Color(0xFF131316)
-val SurfaceContainerLowest = Color(0xFF0E0E11)
-val SurfaceContainerLow = Color(0xFF1B1B1E)
-val SurfaceContainer = Color(0xFF1F1F22)
-val SurfaceContainerHigh = Color(0xFF2A2A2D)
-val SurfaceContainerHighest = Color(0xFF353438)
+// Pure White Seamless Surface Hierarchy
+val SurfaceBackground = Color(0xFFFFFFFF)
+val SurfaceContainerLowest = Color(0xFFFFFFFF)
+val SurfaceContainerLow = Color(0xFFFFFFFF)
+val SurfaceContainer = Color(0xFFFFFFFF) // Pure White cards & sections (no gray background boxes)
+val SurfaceContainerHigh = Color(0xFFF8EEFA) // Delicate soft primary tint highlight
+val SurfaceContainerHighest = Color(0xFFF3E2F6)
 
-val OnSurface = Color(0xFFE4E1E6)
-val OnSurfaceVariant = Color(0xCFC2D699)
-val OutlineColor = Color(0xFF4D4354)
+val OnSurface = Color(0xFF111417)
+val OnSurfaceVariant = Color(0xFF5A5D65)
+val OutlineColor = Color(0xFFE8E9ED) // Ultra-clean subtle micro-border
 
-// Primary: Electric Purple
-val PrimaryElectricPurple = Color(0xFFDDB7FF)
-val PrimaryContainer = Color(0xFFB76DFF)
-val OnPrimary = Color(0xFF490080)
-val OnPrimaryContainer = Color(0xFF400071)
+// Primary: Royal Purple / Plum (#7E2F8A)
+val PrimaryEmerald = Color(0xFF7E2F8A)
+val PrimaryContainer = Color(0xFFF4E6F7)
+val OnPrimary = Color(0xFFFFFFFF)
+val OnPrimaryContainer = Color(0xFF3B0B43)
 
-// Secondary: Cyan
-val SecondaryCyan = Color(0xFF5DE6FF)
-val SecondaryContainer = Color(0xFF00CBE6)
-val OnSecondary = Color(0xFF00363E)
+// Secondary: Soft Warm Sand / Amber
+val SecondaryGold = Color(0xFF8F5F22)
+val SecondaryContainer = Color(0xFFFCE8D3)
+val OnSecondary = Color(0xFFFFFFFF)
+val OnSecondaryContainer = Color(0xFF331D03)
 
-// Tertiary: Neon Green (Exclusively for 'Live' presence markers & pulses)
-val TertiaryNeonGreen = Color(0xFF4DE082)
-val TertiaryContainer = Color(0xFF00A755)
-val OnTertiary = Color(0xFF003919)
+// Tertiary: Subtle Mint (Presence & Live indicators)
+val TertiaryMint = Color(0xFF1F8A58)
+val TertiaryContainer = Color(0xFFD0F5E3)
+val OnTertiary = Color(0xFFFFFFFF)
 
 // Error / Alert
-val ErrorNeon = Color(0xFFFFB4AB)
-val ErrorContainer = Color(0xFF93000A)
+val ErrorTone = Color(0xFFBA1A1A)
+val ErrorContainer = Color(0xFFFFDAD6)
+val OnError = Color(0xFFFFFFFF)
+
+// Backward-compatibility aliases
+val PrimaryElectricPurple = PrimaryEmerald
+val SecondaryCyan = SecondaryGold
+val TertiaryNeonGreen = TertiaryMint
+val ErrorNeon = ErrorTone

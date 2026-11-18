@@ -27,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
@@ -65,18 +66,6 @@ import com.hushroom.app.HushroomApp
 import com.hushroom.app.data.model.AuthResponse
 import com.hushroom.app.data.model.LoginRequest
 import com.hushroom.app.data.model.SignupRequest
-import com.hushroom.app.ui.theme.ErrorNeon
-import com.hushroom.app.ui.theme.OnPrimary
-import com.hushroom.app.ui.theme.OnSurface
-import com.hushroom.app.ui.theme.OnSurfaceVariant
-import com.hushroom.app.ui.theme.OutlineColor
-import com.hushroom.app.ui.theme.PrimaryContainer
-import com.hushroom.app.ui.theme.PrimaryElectricPurple
-import com.hushroom.app.ui.theme.SecondaryCyan
-import com.hushroom.app.ui.theme.SurfaceBackground
-import com.hushroom.app.ui.theme.SurfaceContainer
-import com.hushroom.app.ui.theme.SurfaceContainerHigh
-import com.hushroom.app.ui.theme.TertiaryNeonGreen
 import kotlinx.coroutines.launch
 import retrofit2.Response
 
@@ -92,6 +81,7 @@ fun LoginScreen(
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var successMessage by remember { mutableStateOf<String?>(null) }
+    var showSettingsDialog by remember { mutableStateOf(false) }
 
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
@@ -171,7 +161,9 @@ fun LoginScreen(
                     }
                 }
             } catch (e: Exception) {
-                errorMessage = e.localizedMessage ?: "Connection error. Please check your network or server URL."
+                val currentUrl = HushroomApp.instance.sessionManager.baseUrl
+                val details = e.localizedMessage ?: "Connection timed out"
+                errorMessage = "Cannot connect to backend ($details) at:\n$currentUrl\n\n• For Android Emulator: use http://10.0.2.2:8000\n• For physical phone: use PC Wi-Fi IP (e.g., http://192.168.x.x:8000)"
             } finally {
                 isLoading = false
             }
@@ -179,14 +171,14 @@ fun LoginScreen(
     }
 
     Scaffold(
-        containerColor = SurfaceBackground
+        containerColor = MaterialTheme.colorScheme.background
     ) { innerPadding ->
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            // Background Bioluminescent Orbs / Blobs
+            // Soft Background Ambient Glows
             Box(
                 modifier = Modifier
                     .offset(x = 120.dp, y = (-60).dp)
@@ -195,7 +187,7 @@ fun LoginScreen(
                     .background(
                         Brush.radialGradient(
                             colors = listOf(
-                                PrimaryElectricPurple.copy(alpha = 0.18f),
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
                                 Color.Transparent
                             )
                         )
@@ -210,7 +202,7 @@ fun LoginScreen(
                     .background(
                         Brush.radialGradient(
                             colors = listOf(
-                                SecondaryCyan.copy(alpha = 0.15f),
+                                MaterialTheme.colorScheme.secondary.copy(alpha = 0.06f),
                                 Color.Transparent
                             )
                         )
@@ -222,30 +214,44 @@ fun LoginScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .verticalScroll(scrollState)
-                    .padding(horizontal = 28.dp, vertical = 24.dp),
+                    .padding(horizontal = 24.dp, vertical = 20.dp),
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.Start
             ) {
                 Spacer(modifier = Modifier.height(20.dp))
 
-                // Logo Area
+                // Logo Area & Server Settings Icon
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(12.dp)
-                            .clip(CircleShape)
-                            .background(PrimaryElectricPurple)
-                    )
-                    Text(
-                        text = "Hushroom",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = OnSurface,
-                        letterSpacing = (-0.5).sp
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(12.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary)
+                        )
+                        Text(
+                            text = "Hushroom",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            letterSpacing = (-0.5).sp
+                        )
+                    }
+
+                    IconButton(onClick = { showSettingsDialog = true }) {
+                        Icon(
+                            imageVector = Icons.Default.Settings,
+                            contentDescription = "Server IP Settings",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(36.dp))
@@ -255,7 +261,7 @@ fun LoginScreen(
                     text = if (isSignupMode) "find your space" else "welcome back",
                     style = MaterialTheme.typography.headlineLarge,
                     fontWeight = FontWeight.Bold,
-                    color = OnSurface
+                    color = MaterialTheme.colorScheme.onSurface
                 )
 
                 Spacer(modifier = Modifier.height(8.dp))
@@ -266,7 +272,7 @@ fun LoginScreen(
                     else
                         "your spaces are waiting for you.",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = OnSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
                 Spacer(modifier = Modifier.height(32.dp))
@@ -285,7 +291,7 @@ fun LoginScreen(
                             Text(
                                 text = "your name",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = OnSurfaceVariant,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontWeight = FontWeight.Medium
                             )
                             Spacer(modifier = Modifier.height(6.dp))
@@ -293,13 +299,13 @@ fun LoginScreen(
                                 value = name,
                                 onValueChange = { name = it },
                                 placeholder = {
-                                    Text("what do we call you?", color = OnSurfaceVariant.copy(alpha = 0.5f))
+                                    Text("what do we call you?", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f))
                                 },
                                 leadingIcon = {
                                     Icon(
                                         Icons.Default.Person,
                                         contentDescription = null,
-                                        tint = PrimaryElectricPurple
+                                        tint = MaterialTheme.colorScheme.primary
                                     )
                                 },
                                 singleLine = true,
@@ -311,14 +317,14 @@ fun LoginScreen(
                                     onNext = { focusManager.moveFocus(FocusDirection.Down) }
                                 ),
                                 colors = OutlinedTextFieldDefaults.colors(
-                                    focusedContainerColor = SurfaceContainer,
-                                    unfocusedContainerColor = SurfaceContainer,
-                                    focusedBorderColor = PrimaryElectricPurple,
-                                    unfocusedBorderColor = OutlineColor,
-                                    focusedTextColor = OnSurface,
-                                    unfocusedTextColor = OnSurface
+                                    focusedContainerColor = MaterialTheme.colorScheme.surface,
+                                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                                    unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
+                                    focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                                    unfocusedTextColor = MaterialTheme.colorScheme.onSurface
                                 ),
-                                shape = RoundedCornerShape(16.dp),
+                                shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
@@ -329,7 +335,7 @@ fun LoginScreen(
                         Text(
                             text = "mobile or email",
                             style = MaterialTheme.typography.labelMedium,
-                            color = OnSurfaceVariant,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontWeight = FontWeight.Medium
                         )
                         Spacer(modifier = Modifier.height(6.dp))
@@ -337,13 +343,13 @@ fun LoginScreen(
                             value = identifier,
                             onValueChange = { identifier = it },
                             placeholder = {
-                                Text("+91 98765 43210 or you@example.com", color = OnSurfaceVariant.copy(alpha = 0.5f))
+                                Text("+91 98765 43210 or you@example.com", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f))
                             },
                             leadingIcon = {
                                 Icon(
                                     Icons.Default.Email,
                                     contentDescription = null,
-                                    tint = PrimaryElectricPurple
+                                    tint = MaterialTheme.colorScheme.primary
                                 )
                             },
                             singleLine = true,
@@ -355,14 +361,14 @@ fun LoginScreen(
                                 onNext = { focusManager.moveFocus(FocusDirection.Down) }
                             ),
                             colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = SurfaceContainer,
-                                unfocusedContainerColor = SurfaceContainer,
-                                focusedBorderColor = PrimaryElectricPurple,
-                                unfocusedBorderColor = OutlineColor,
-                                focusedTextColor = OnSurface,
-                                unfocusedTextColor = OnSurface
+                                focusedContainerColor = MaterialTheme.colorScheme.surface,
+                                unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                                focusedBorderColor = MaterialTheme.colorScheme.primary,
+                                unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
+                                focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                                unfocusedTextColor = MaterialTheme.colorScheme.onSurface
                             ),
-                            shape = RoundedCornerShape(16.dp),
+                            shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -372,7 +378,7 @@ fun LoginScreen(
                         Text(
                             text = "password",
                             style = MaterialTheme.typography.labelMedium,
-                            color = OnSurfaceVariant,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontWeight = FontWeight.Medium
                         )
                         Spacer(modifier = Modifier.height(6.dp))
@@ -382,14 +388,14 @@ fun LoginScreen(
                             placeholder = {
                                 Text(
                                     if (isSignupMode) "min. 8 characters" else "enter your password",
-                                    color = OnSurfaceVariant.copy(alpha = 0.5f)
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
                                 )
                             },
                             leadingIcon = {
                                 Icon(
                                     Icons.Default.Lock,
                                     contentDescription = null,
-                                    tint = PrimaryElectricPurple
+                                    tint = MaterialTheme.colorScheme.primary
                                 )
                             },
                             trailingIcon = {
@@ -397,7 +403,7 @@ fun LoginScreen(
                                     Icon(
                                         imageVector = if (passwordVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
                                         contentDescription = if (passwordVisible) "Hide Password" else "Show Password",
-                                        tint = OnSurfaceVariant
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             },
@@ -411,35 +417,59 @@ fun LoginScreen(
                                 onDone = { handleAuthSubmit() }
                             ),
                             colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = SurfaceContainer,
-                                unfocusedContainerColor = SurfaceContainer,
-                                focusedBorderColor = PrimaryElectricPurple,
-                                unfocusedBorderColor = OutlineColor,
-                                focusedTextColor = OnSurface,
-                                unfocusedTextColor = OnSurface
+                                focusedContainerColor = MaterialTheme.colorScheme.surface,
+                                unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                                focusedBorderColor = MaterialTheme.colorScheme.primary,
+                                unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
+                                focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                                unfocusedTextColor = MaterialTheme.colorScheme.onSurface
                             ),
-                            shape = RoundedCornerShape(16.dp),
+                            shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
 
-                    // Error Message Display
+                    // Error Message Display with quick IP configuration action
                     errorMessage?.let { err ->
-                        Text(
-                            text = err,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = ErrorNeon,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier.padding(top = 4.dp)
-                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(
+                                    MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.4f),
+                                    RoundedCornerShape(12.dp)
+                                )
+                                .padding(12.dp)
+                        ) {
+                            Text(
+                                text = err,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Button(
+                                onClick = { showSettingsDialog = true },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.error
+                                ),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.align(Alignment.End)
+                            ) {
+                                Text(
+                                    "Change Server IP",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onError
+                                )
+                            }
+                        }
                     }
 
-                    // Success Message Display (e.g. after successful signup)
+                    // Success Message Display
                     successMessage?.let { msg ->
                         Text(
                             text = msg,
                             style = MaterialTheme.typography.bodyMedium,
-                            color = TertiaryNeonGreen,
+                            color = MaterialTheme.colorScheme.tertiary,
                             fontWeight = FontWeight.Medium,
                             modifier = Modifier.padding(top = 4.dp)
                         )
@@ -447,49 +477,33 @@ fun LoginScreen(
 
                     Spacer(modifier = Modifier.height(8.dp))
 
-                    // Gradient Submit Button
+                    // Solid Material 3 Action Button
                     Button(
                         onClick = { handleAuthSubmit() },
                         enabled = !isLoading,
-                        shape = RoundedCornerShape(99.dp),
+                        shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = Color.Transparent,
-                            disabledContainerColor = SurfaceContainerHigh
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                            disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant
                         ),
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(54.dp)
+                            .height(52.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(
-                                    brush = Brush.horizontalGradient(
-                                        colors = if (isSignupMode) {
-                                            listOf(PrimaryContainer, PrimaryElectricPurple)
-                                        } else {
-                                            listOf(PrimaryElectricPurple, SecondaryCyan)
-                                        }
-                                    ),
-                                    shape = RoundedCornerShape(99.dp)
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (isLoading) {
-                                CircularProgressIndicator(
-                                    color = OnPrimary,
-                                    modifier = Modifier.size(24.dp),
-                                    strokeWidth = 2.5.dp
-                                )
-                            } else {
-                                Text(
-                                    text = if (isSignupMode) "create account ✦" else "sign in →",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = OnPrimary
-                                )
-                            }
+                        if (isLoading) {
+                            CircularProgressIndicator(
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(24.dp),
+                                strokeWidth = 2.5.dp
+                            )
+                        } else {
+                            Text(
+                                text = if (isSignupMode) "create account ✦" else "sign in →",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
                         }
                     }
                 }
@@ -505,13 +519,13 @@ fun LoginScreen(
                     Text(
                         text = if (isSignupMode) "already here? " else "new to hushroom? ",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = OnSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
                         text = if (isSignupMode) "sign in" else "join now",
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Bold,
-                        color = PrimaryElectricPurple,
+                        color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.clickable {
                             isSignupMode = !isSignupMode
                             errorMessage = null
@@ -524,18 +538,35 @@ fun LoginScreen(
             }
         }
     }
+
+    if (showSettingsDialog) {
+        val sessionManager = HushroomApp.instance.sessionManager
+        BackendSettingsDialog(
+            currentBaseUrl = sessionManager.baseUrl,
+            currentUserName = name,
+            onDismiss = { showSettingsDialog = false },
+            onSave = { newUrl, _ ->
+                sessionManager.baseUrl = newUrl
+                showSettingsDialog = false
+                errorMessage = null
+                HushroomApp.instance.socketService.disconnect()
+                HushroomApp.instance.socketService.connect()
+            }
+        )
+    }
 }
 
 private fun parseErrorResponse(response: Response<AuthResponse>): String {
+    val currentUrl = HushroomApp.instance.sessionManager.baseUrl
     return try {
         val errorJson = response.errorBody()?.string()
         if (!errorJson.isNullOrBlank()) {
             val authResp = Gson().fromJson(errorJson, AuthResponse::class.java)
-            authResp?.error ?: authResp?.message ?: "Authentication failed (code ${response.code()})"
+            authResp?.error ?: authResp?.message ?: "Authentication failed at $currentUrl (code ${response.code()})"
         } else {
-            "Authentication failed (code ${response.code()})"
+            "Authentication failed at $currentUrl (code ${response.code()})"
         }
     } catch (_: Exception) {
-        "Authentication failed (code ${response.code()})"
+        "Authentication failed at $currentUrl (code ${response.code()})"
     }
 }

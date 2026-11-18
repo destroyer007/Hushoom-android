@@ -446,12 +446,10 @@ fun ProfileScreen(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(90.dp)
+                                .size(116.dp)
                                 .border(
-                                    width = 3.dp,
-                                    brush = Brush.sweepGradient(
-                                        listOf(PrimaryElectricPurple, SecondaryCyan, TertiaryNeonGreen, PrimaryElectricPurple)
-                                    ),
+                                    width = 2.5.dp,
+                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f),
                                     shape = CircleShape
                                 )
                                 .padding(5.dp)
@@ -477,7 +475,7 @@ fun ProfileScreen(
                                         ) {
                                             CircularProgressIndicator(
                                                 color = PrimaryElectricPurple,
-                                                modifier = Modifier.size(20.dp),
+                                                modifier = Modifier.size(24.dp),
                                                 strokeWidth = 2.dp
                                             )
                                         }
@@ -492,7 +490,7 @@ fun ProfileScreen(
                                                 style = MaterialTheme.typography.displayMedium,
                                                 fontWeight = FontWeight.Bold,
                                                 color = PrimaryElectricPurple,
-                                                fontSize = 38.sp
+                                                fontSize = 46.sp
                                             )
                                         }
                                     }
@@ -503,7 +501,7 @@ fun ProfileScreen(
                                     style = MaterialTheme.typography.displayMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = PrimaryElectricPurple,
-                                    fontSize = 38.sp
+                                    fontSize = 46.sp
                                 )
                             }
 
@@ -524,18 +522,18 @@ fun ProfileScreen(
                         // Camera Edit Badge
                         Box(
                             modifier = Modifier
-                                .size(28.dp)
+                                .size(32.dp)
                                 .clip(CircleShape)
-                                .background(PrimaryElectricPurple)
+                                .background(MaterialTheme.colorScheme.primary)
                                 .clickable { showPhotoSourceDialog = true }
-                                .padding(5.dp),
+                                .padding(6.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 Icons.Default.CameraAlt,
                                 contentDescription = "Change Photo",
-                                tint = SurfaceBackground,
-                                modifier = Modifier.size(16.dp)
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
@@ -1401,28 +1399,28 @@ fun AccountOptionRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onClick() }
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
             Box(
                 modifier = Modifier
-                    .size(36.dp)
+                    .size(38.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(iconBg),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(icon, contentDescription = title, tint = iconColor, modifier = Modifier.size(18.dp))
+                Icon(icon, contentDescription = title, tint = iconColor, modifier = Modifier.size(20.dp))
             }
 
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(14.dp))
 
             Column {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
                     color = textColor
                 )
                 if (subTitle != null) {
