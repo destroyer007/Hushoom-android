@@ -10,6 +10,11 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -229,7 +234,6 @@ fun HomeScreen(
         for (g in groupChats) {
             val lastInteraction = g.lastInteractionTime.coerceAtLeast(contactRepo.getLastInteraction(g.id))
             val lastPreview = g.lastMessagePreview ?: contactRepo.getLastMessagePreview(g.id)
-            val sub = lastPreview ?: if (g.memberNames.isNotEmpty()) g.memberNames.joinToString(", ") else "Group Chat"
             items.add(
                 HomeChatItem(
                     id = g.id,
@@ -238,7 +242,7 @@ fun HomeScreen(
                     groupChat = g,
                     lastInteractionTime = lastInteraction,
                     lastMessagePreview = lastPreview,
-                    subtitleText = sub
+                    subtitleText = ""
                 )
             )
         }
@@ -248,7 +252,6 @@ fun HomeScreen(
             val contactKey = c.userId ?: c.id
             val lastInteraction = contactRepo.getLastInteraction(contactKey)
             val lastPreview = contactRepo.getLastMessagePreview(contactKey)
-            val sub = lastPreview ?: (c.username?.let { "@$it" } ?: c.phone)
             val isUserOnline = (c.userId != null && onlineUserIds.contains(c.userId)) || c.isOnline
             items.add(
                 HomeChatItem(
@@ -260,7 +263,7 @@ fun HomeScreen(
                     isOnline = isUserOnline,
                     lastInteractionTime = lastInteraction,
                     lastMessagePreview = lastPreview,
-                    subtitleText = sub
+                    subtitleText = ""
                 )
             )
         }
@@ -295,8 +298,6 @@ fun HomeScreen(
             selectedContacts.clear()
             scope.launch {
                 val momentId = contactRepo.resolveDirectMoment(contact)
-                contactRepo.updateLastInteraction(momentId, System.currentTimeMillis())
-                contactRepo.updateLastInteraction(contact.userId ?: contact.id, System.currentTimeMillis())
                 onNavigateToChat(momentId, contact.name, false)
             }
         } else if (selectedContacts.size > 1) {
@@ -414,14 +415,10 @@ fun HomeScreen(
                                         }
                                     } else {
                                         if (item.isGroup) {
-                                            contactRepo.updateLastInteraction(item.id, System.currentTimeMillis())
                                             onNavigateToChat(item.id, item.title, true)
                                         } else if (contact != null) {
                                             scope.launch {
                                                 val momentId = contactRepo.resolveDirectMoment(contact)
-                                                val now = System.currentTimeMillis()
-                                                contactRepo.updateLastInteraction(momentId, now)
-                                                contactRepo.updateLastInteraction(contact.userId ?: contact.id, now)
                                                 onNavigateToChat(momentId, contact.name, false)
                                             }
                                         }
@@ -652,14 +649,50 @@ fun HomeChatItemCard(
 ) {
     val timeAgo = remember(item.lastInteractionTime) { formatTimeAgo(item.lastInteractionTime) }
 
+    var currentTime by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(item.lastInteractionTime) {
+        while (true) {
+            currentTime = System.currentTimeMillis()
+            if (currentTime - item.lastInteractionTime > 50_000) break
+            kotlinx.coroutines.delay(1000)
+        }
+    }
+    
+    val hasActiveMessage = (currentTime - item.lastInteractionTime) < 50_000 && item.lastInteractionTime > 0
+
+    val infiniteTransition = rememberInfiniteTransition(label = "glow")
+    val glowAlpha by infiniteTransition.animateFloat(
+        initialValue = 0.1f,
+        targetValue = 0.4f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1000),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "glowAlpha"
+    )
+
+    val containerColor = if (hasActiveMessage) {
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = glowAlpha)
+    } else if (isSelected) {
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
+    } else {
+        MaterialTheme.colorScheme.surface
+    }
+
+    val borderColor = if (hasActiveMessage) {
+        MaterialTheme.colorScheme.primary.copy(alpha = glowAlpha + 0.3f)
+    } else if (isSelected) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.outline.copy(alpha = 0.12f)
+    }
+
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onItemClick() },
-        colors = CardDefaults.cardColors(
-            containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f) else MaterialTheme.colorScheme.surface
-        ),
-        border = if (isSelected) androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.12f)),
+        colors = CardDefaults.cardColors(containerColor = containerColor),
+        border = androidx.compose.foundation.BorderStroke(1.dp, borderColor),
         shape = RoundedCornerShape(16.dp)
     ) {
         Row(
@@ -768,7 +801,10 @@ fun HomeChatItemCard(
 
                 Spacer(modifier = Modifier.width(14.dp))
 
-                Column(modifier = Modifier.weight(1f)) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.Center
+                ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = item.title,
@@ -794,14 +830,16 @@ fun HomeChatItemCard(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(2.dp))
+                    if (!item.subtitleText.isNullOrEmpty()) {
+                        Spacer(modifier = Modifier.height(2.dp))
 
-                    Text(
-                        text = item.subtitleText ?: "",
-                        fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1
-                    )
+                        Text(
+                            text = item.subtitleText,
+                            fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
 
@@ -834,8 +872,8 @@ fun HomeChatItemCard(
                                     CircleShape
                                 )
                                 .border(
-                                    1.5.dp,
-                                    if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
+                                    2.dp,
+                                    if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
                                     CircleShape
                                 ),
                             contentAlignment = Alignment.Center

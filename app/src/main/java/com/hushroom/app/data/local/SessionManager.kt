@@ -50,6 +50,25 @@ class SessionManager(context: Context) {
     val isLoggedIn: Boolean
         get() = !token.isNullOrBlank()
 
+    private val KEY_MOMENT_MAPPING = "moment_mapping"
+
+    fun saveMomentMapping(contactKey: String, momentId: String) {
+        val map = getMomentMappingMap().toMutableMap()
+        map[contactKey] = momentId
+        map[momentId] = contactKey
+        prefs.edit().putString(KEY_MOMENT_MAPPING, gson.toJson(map)).apply()
+    }
+
+    private fun getMomentMappingMap(): Map<String, String> {
+        val json = prefs.getString(KEY_MOMENT_MAPPING, null) ?: return emptyMap()
+        return try {
+            val type = object : TypeToken<Map<String, String>>() {}.type
+            gson.fromJson(json, type) ?: emptyMap()
+        } catch (e: Exception) {
+            emptyMap()
+        }
+    }
+
     fun getGroupChats(): List<GroupChat> {
         val json = prefs.getString(KEY_GROUP_CHATS, null) ?: return emptyList()
         return try {
@@ -79,16 +98,36 @@ class SessionManager(context: Context) {
     fun updateLastInteraction(key: String, timestamp: Long = System.currentTimeMillis()) {
         val map = getLastInteractionMap().toMutableMap()
         map[key] = timestamp
+        
+        val mappedKey = getMomentMappingMap()[key]
+        if (mappedKey != null) {
+            map[mappedKey] = timestamp
+        }
+        
         val json = gson.toJson(map)
         prefs.edit().putString(KEY_LAST_INTERACTION, json).apply()
 
         // If it's a group chat, also update its lastInteractionTime field in stored list
         val groups = getGroupChats()
-        val gIndex = groups.indexOfFirst { it.id == key }
+        var updated = false
+        val newList = groups.toMutableList()
+        
+        val gIndex = newList.indexOfFirst { it.id == key }
         if (gIndex >= 0) {
-            val updatedGroup = groups[gIndex].copy(lastInteractionTime = timestamp)
-            val updatedList = groups.toMutableList().apply { set(gIndex, updatedGroup) }
-            prefs.edit().putString(KEY_GROUP_CHATS, gson.toJson(updatedList)).apply()
+            newList[gIndex] = newList[gIndex].copy(lastInteractionTime = timestamp)
+            updated = true
+        }
+        
+        if (mappedKey != null) {
+            val mIndex = newList.indexOfFirst { it.id == mappedKey }
+            if (mIndex >= 0) {
+                newList[mIndex] = newList[mIndex].copy(lastInteractionTime = timestamp)
+                updated = true
+            }
+        }
+        
+        if (updated) {
+            prefs.edit().putString(KEY_GROUP_CHATS, gson.toJson(newList)).apply()
         }
     }
 
@@ -109,20 +148,43 @@ class SessionManager(context: Context) {
     fun saveLastMessagePreview(key: String, preview: String, timestamp: Long = System.currentTimeMillis()) {
         val map = getLastMessagePreviewsMap().toMutableMap()
         map[key] = preview
+        
+        val mappedKey = getMomentMappingMap()[key]
+        if (mappedKey != null) {
+            map[mappedKey] = preview
+        }
+        
         val json = gson.toJson(map)
         prefs.edit().putString(KEY_LAST_MESSAGE_PREVIEWS, json).apply()
         updateLastInteraction(key, timestamp)
 
         // If it's a group chat, also update lastMessagePreview in stored list
         val groups = getGroupChats()
-        val gIndex = groups.indexOfFirst { it.id == key }
+        var updated = false
+        val newList = groups.toMutableList()
+        
+        val gIndex = newList.indexOfFirst { it.id == key }
         if (gIndex >= 0) {
-            val updatedGroup = groups[gIndex].copy(
+            newList[gIndex] = newList[gIndex].copy(
                 lastInteractionTime = timestamp,
                 lastMessagePreview = preview
             )
-            val updatedList = groups.toMutableList().apply { set(gIndex, updatedGroup) }
-            prefs.edit().putString(KEY_GROUP_CHATS, gson.toJson(updatedList)).apply()
+            updated = true
+        }
+        
+        if (mappedKey != null) {
+            val mIndex = newList.indexOfFirst { it.id == mappedKey }
+            if (mIndex >= 0) {
+                newList[mIndex] = newList[mIndex].copy(
+                    lastInteractionTime = timestamp,
+                    lastMessagePreview = preview
+                )
+                updated = true
+            }
+        }
+        
+        if (updated) {
+            prefs.edit().putString(KEY_GROUP_CHATS, gson.toJson(newList)).apply()
         }
     }
 

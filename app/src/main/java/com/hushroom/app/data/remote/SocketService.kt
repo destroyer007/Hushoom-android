@@ -377,6 +377,9 @@ class SocketService(
             if (msg.groupId.isNotEmpty()) {
                 sessionManager.saveLastMessagePreview(msg.groupId, msg.content)
             }
+            if (!msg.isOwn) {
+                msg.senderId?.let { sessionManager.saveLastMessagePreview(it, msg.content) }
+            }
 
             serviceScope.launch {
                 // If message already exists (from optimistic send), replace it with confirmed one; otherwise append

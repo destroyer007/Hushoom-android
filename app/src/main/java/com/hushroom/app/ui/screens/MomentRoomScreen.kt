@@ -119,14 +119,14 @@ fun MomentRoomScreen(
                 modifier = Modifier.padding(top = 20.dp)
             ) {
                 Text(
-                    text = "Midnight Ambient Jam",
+                    text = "Live Audio Room",
                     style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.Bold,
                     color = OnSurface
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Hosted by Alex Rivera • 18 Listeners",
+                    text = "Voice Session Active",
                     style = MaterialTheme.typography.labelMedium,
                     color = SecondaryCyan
                 )
@@ -243,12 +243,9 @@ fun ParticipantsRow() {
             .background(SurfaceContainer)
             .border(1.dp, OutlineColor, RoundedCornerShape(16.dp))
             .padding(16.dp),
-        horizontalArrangement = Arrangement.SpaceAround
+        horizontalArrangement = Arrangement.Center
     ) {
-        ParticipantItem(name = "Alex", isSpeaking = true)
-        ParticipantItem(name = "Sora", isSpeaking = false)
-        ParticipantItem(name = "Elena", isSpeaking = false)
-        ParticipantItem(name = "You", isSpeaking = false)
+        ParticipantItem(name = "You", isSpeaking = true)
     }
 }
 

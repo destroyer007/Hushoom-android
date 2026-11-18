@@ -171,90 +171,8 @@ class ContactRepository(
             }
         }
 
-        // 3. Fallback to seed contacts if no registered contacts exist anywhere
-        val hasRegistered = result.any { it.isRegistered }
-        if (!hasRegistered) {
-            if (deviceContacts.isEmpty()) {
-                return@withContext getSeedContacts()
-            } else {
-                val seeds = getSeedContacts().filter { it.isRegistered }
-                return@withContext seeds + result
-            }
-        }
-
+        // No fallback to seed contacts anymore
         return@withContext result
-    }
-
-    private fun getSeedContacts(): List<Contact> {
-        return listOf(
-            Contact(
-                id = "seed_usr_alex",
-                name = "Alex Rivera",
-                phone = "+1 (555) 019-2831",
-                isRegistered = true,
-                userId = "uuid_alex_123",
-                username = "arivera",
-                isOnline = false
-            ),
-            Contact(
-                id = "seed_usr_sora",
-                name = "Sora Chen",
-                phone = "+1 (555) 024-9102",
-                isRegistered = true,
-                userId = "uuid_sora_456",
-                username = "sora",
-                isOnline = false
-            ),
-            Contact(
-                id = "seed_usr_liam",
-                name = "Liam Vance",
-                phone = "+1 (555) 038-4421",
-                isRegistered = true,
-                userId = "uuid_liam_789",
-                username = "liamv",
-                isOnline = false
-            ),
-            Contact(
-                id = "seed_usr_elena",
-                name = "Elena Rostova",
-                phone = "+1 (555) 049-1184",
-                isRegistered = true,
-                userId = "uuid_elena_321",
-                username = "elena",
-                isOnline = false
-            ),
-            // Unregistered contacts that should appear under "Invite"
-            Contact(
-                id = "seed_contact_jordan",
-                name = "Jordan Miller",
-                phone = "+1 (555) 051-9988",
-                isRegistered = false
-            ),
-            Contact(
-                id = "seed_contact_maya",
-                name = "Maya Patel",
-                phone = "+1 (555) 062-7711",
-                isRegistered = false
-            ),
-            Contact(
-                id = "seed_contact_chris",
-                name = "Chris Evans",
-                phone = "+1 (555) 073-6622",
-                isRegistered = false
-            ),
-            Contact(
-                id = "seed_contact_taylor",
-                name = "Taylor Swift",
-                phone = "+1 (555) 084-5533",
-                isRegistered = false
-            ),
-            Contact(
-                id = "seed_contact_sam",
-                name = "Sam Altman",
-                phone = "+1 (555) 095-4422",
-                isRegistered = false
-            )
-        )
     }
 
     suspend fun resolveDirectMoment(
@@ -267,7 +185,9 @@ class ContactRepository(
         try {
             val getRes = apiService.getDirectMoment(pairKey)
             if (getRes.isSuccessful && getRes.body()?.moment?.id != null) {
-                return@withContext getRes.body()!!.moment!!.id
+                val momentId = getRes.body()!!.moment!!.id
+                sessionManager.saveMomentMapping(friendId, momentId)
+                return@withContext momentId
             }
         } catch (e: Exception) {
             Log.d(TAG, "Direct moment not found, creating new: ${e.message}")
@@ -282,13 +202,17 @@ class ContactRepository(
                 )
             )
             if (postRes.isSuccessful && postRes.body()?.moment?.id != null) {
-                return@withContext postRes.body()!!.moment!!.id
+                val momentId = postRes.body()!!.moment!!.id
+                sessionManager.saveMomentMapping(friendId, momentId)
+                return@withContext momentId
             }
         } catch (e: Exception) {
             Log.w(TAG, "createMoment API error, fallback to pairKey: ${e.message}")
         }
 
-        return@withContext "moment_$pairKey"
+        val fallbackId = "moment_$pairKey"
+        sessionManager.saveMomentMapping(friendId, fallbackId)
+        return@withContext fallbackId
     }
 
     suspend fun resolveGroupMoment(
@@ -308,7 +232,6 @@ class ContactRepository(
         }
 
         if (existingGroup != null) {
-            updateLastInteraction(existingGroup.id, System.currentTimeMillis())
             return@withContext existingGroup.id
         }
 
@@ -333,7 +256,6 @@ class ContactRepository(
 
         val existingGroupById = sessionManager.getGroupChats().find { it.id == momentId }
         if (existingGroupById != null) {
-            updateLastInteraction(existingGroupById.id, System.currentTimeMillis())
             return@withContext existingGroupById.id
         }
 
