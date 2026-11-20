@@ -42,8 +42,8 @@ class ApiClient(private val sessionManager: SessionManager) {
     private val okHttpClient = OkHttpClient.Builder()
         .addInterceptor(dynamicHostInterceptor)
         .addInterceptor(loggingInterceptor)
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
         .writeTimeout(15, TimeUnit.SECONDS)
         .build()
 
