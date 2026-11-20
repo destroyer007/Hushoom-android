@@ -22,7 +22,7 @@ class SessionManager(context: Context) {
         private const val KEY_LAST_MESSAGE_PREVIEWS = "last_message_previews"
 
         // Your laptop's local Wi-Fi IP address
-        const val DEFAULT_BASE_URL = "http://192.168.1.7:8000"
+        const val DEFAULT_BASE_URL = "http://192.168.1.10:8000"
     }
 
     var token: String?

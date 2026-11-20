@@ -24,8 +24,10 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsOff
+import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PersonOff
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Report
@@ -66,9 +68,11 @@ import androidx.compose.ui.window.Dialog
 import coil.compose.SubcomposeAsyncImage
 import coil.request.ImageRequest
 import com.hushroom.app.HushroomApp
+import com.hushroom.app.data.remote.performCancelFriendRequest
 import com.hushroom.app.data.model.CommonGroupDto
 import com.hushroom.app.data.model.Contact
 import com.hushroom.app.data.model.FriendPublicProfile
+import com.hushroom.app.data.model.FriendRequestSendRequest
 import com.hushroom.app.data.model.MutualFriendDto
 import com.hushroom.app.data.model.RemoveFriendRequest
 import com.hushroom.app.data.model.SetConnectionFlagRequest
@@ -117,6 +121,9 @@ fun FriendProfileScreen(
     var isTogglingMute by remember { mutableStateOf(false) }
     var isTogglingBlock by remember { mutableStateOf(false) }
 
+    var isSendingRequest by remember { mutableStateOf(false) }
+    var requestSent by remember { mutableStateOf(false) }
+
     var showPhotoViewer by remember { mutableStateOf(false) }
     var showMutualFriendsDialog by remember { mutableStateOf(false) }
     val mutualFriends = remember { mutableStateListOf<MutualFriendDto>() }
@@ -136,6 +143,7 @@ fun FriendProfileScreen(
                 isInCloseCircle = p.isInCloseCircle
                 isMuted = p.isMuted
                 isBlocked = p.isBlocked
+                requestSent = p.relationship == "pending_sent" || p.hasPendingRequest
             }
         } catch (_: Exception) {
             // fallback UI
@@ -243,6 +251,48 @@ fun FriendProfileScreen(
                 }
             } catch (e: Exception) {
                 Toast.makeText(context, "Error: ${e.message}", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    val handleAddFriend = {
+        if (!isSendingRequest && !requestSent) {
+            isSendingRequest = true
+            scope.launch {
+                try {
+                    val res = apiService.sendFriendRequest(FriendRequestSendRequest(toUserId = userId))
+                    if (res.isSuccessful) {
+                        requestSent = true
+                        Toast.makeText(context, "Friend request sent", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(context, "Could not send friend request", Toast.LENGTH_SHORT).show()
+                    }
+                } catch (e: Exception) {
+                    Toast.makeText(context, "Error: ${e.message}", Toast.LENGTH_SHORT).show()
+                } finally {
+                    isSendingRequest = false
+                }
+            }
+        }
+    }
+
+    val handleCancelRequest = {
+        if (!isSendingRequest && requestSent) {
+            isSendingRequest = true
+            scope.launch {
+                try {
+                    val res = apiService.performCancelFriendRequest(userId)
+                    if (res.isSuccessful || res.code() == 200 || res.code() == 204) {
+                        requestSent = false
+                        Toast.makeText(context, "Friend request cancelled", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(context, "Could not cancel request", Toast.LENGTH_SHORT).show()
+                    }
+                } catch (e: Exception) {
+                    Toast.makeText(context, "Error: ${e.message}", Toast.LENGTH_SHORT).show()
+                } finally {
+                    isSendingRequest = false
+                }
             }
         }
     }
@@ -459,78 +509,197 @@ fun FriendProfileScreen(
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(16.dp))
-                        HorizontalDivider(color = OutlineColor.copy(alpha = 0.5f))
-                        Spacer(modifier = Modifier.height(16.dp))
+                        val isFriend = profile?.areFriends == true
+                        if (isFriend) {
+                            Spacer(modifier = Modifier.height(16.dp))
+                            HorizontalDivider(color = OutlineColor.copy(alpha = 0.5f))
+                            Spacer(modifier = Modifier.height(16.dp))
 
-                        // Quick Action Row: Message, Close Friend, Call
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceEvenly
-                        ) {
-                            QuickActionButton(
-                                icon = Icons.AutoMirrored.Filled.Chat,
-                                label = "Message",
-                                tint = PrimaryElectricPurple,
-                                onClick = { handleMessage() }
-                            )
+                            // Quick Action Row: Message, Close Friend, Call
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceEvenly
+                            ) {
+                                QuickActionButton(
+                                    icon = Icons.AutoMirrored.Filled.Chat,
+                                    label = "Message",
+                                    tint = PrimaryElectricPurple,
+                                    onClick = { handleMessage() }
+                                )
 
-                            QuickActionButton(
-                                icon = if (isInCloseCircle) Icons.Default.Star else Icons.Default.StarOutline,
-                                label = "Close Friend",
-                                tint = if (isInCloseCircle) Color(0xFFF59E0B) else OnSurfaceVariant,
-                                onClick = { handleToggleCircle() }
-                            )
+                                QuickActionButton(
+                                    icon = if (isInCloseCircle) Icons.Default.Star else Icons.Default.StarOutline,
+                                    label = "Close Friend",
+                                    tint = if (isInCloseCircle) Color(0xFFF59E0B) else OnSurfaceVariant,
+                                    onClick = { handleToggleCircle() }
+                                )
 
-                            QuickActionButton(
-                                icon = Icons.Default.Phone,
-                                label = "Call",
-                                tint = SecondaryCyan,
-                                onClick = {
-                                    app.audioCallManager.startCall(
-                                        targetId = userId,
-                                        title = displayName,
-                                        isGroup = false
-                                    )
-                                }
-                            )
+                                QuickActionButton(
+                                    icon = Icons.Default.Phone,
+                                    label = "Call",
+                                    tint = SecondaryCyan,
+                                    onClick = {
+                                        app.audioCallManager.startCall(
+                                            targetId = userId,
+                                            title = displayName,
+                                            isGroup = false
+                                        )
+                                    }
+                                )
+                            }
                         }
                     }
                 }
 
-                // ── Connection Stats Card ──
-                if (formattedFriendsSince != null || (profile?.mutualFriendsCount ?: 0) > 0) {
+                // ── Connection Stats / Add Friend Card ──
+                val isFriend = profile?.areFriends == true
+                if (isFriend) {
+                    if (formattedFriendsSince != null || (profile?.mutualFriendsCount ?: 0) > 0) {
+                        Surface(
+                            color = SurfaceContainer,
+                            shape = RoundedCornerShape(16.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, OutlineColor),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(16.dp)) {
+                                if (formattedFriendsSince != null) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text("🤝", fontSize = 18.sp)
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Text(
+                                            text = formattedFriendsSince,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = OnSurface
+                                        )
+                                    }
+                                }
+
+                                if (formattedFriendsSince != null && (profile?.mutualFriendsCount ?: 0) > 0) {
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    HorizontalDivider(color = OutlineColor.copy(alpha = 0.4f))
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                }
+
+                                if ((profile?.mutualFriendsCount ?: 0) > 0) {
+                                    val mutualCount = profile!!.mutualFriendsCount
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { loadMutualFriends() },
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text("🫂", fontSize = 18.sp)
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Text(
+                                            text = "$mutualCount mutual friend${if (mutualCount > 1) "s" else ""}",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = OnSurface,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Icon(
+                                            Icons.Default.ChevronRight,
+                                            contentDescription = null,
+                                            tint = OnSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else if (!isBlocked) {
+                    val isPending = requestSent || profile?.relationship == "pending_sent" || profile?.hasPendingRequest == true
+
                     Surface(
                         color = SurfaceContainer,
                         shape = RoundedCornerShape(16.dp),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, OutlineColor),
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp,
+                            if (isPending) ErrorNeon.copy(alpha = 0.35f) else PrimaryElectricPurple.copy(alpha = 0.35f)
+                        ),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            if (formattedFriendsSince != null) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text("🤝", fontSize = 18.sp)
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Text(
-                                        text = formattedFriendsSince,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = OnSurface
+                        Column(modifier = Modifier.padding(14.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(
+                                        if (isPending) ErrorNeon.copy(alpha = 0.12f)
+                                        else PrimaryElectricPurple
                                     )
+                                    .border(
+                                        1.dp,
+                                        if (isPending) ErrorNeon.copy(alpha = 0.4f) else Color.Transparent,
+                                        RoundedCornerShape(14.dp)
+                                    )
+                                    .clickable(enabled = !isSendingRequest) {
+                                        if (isPending) handleCancelRequest() else handleAddFriend()
+                                    }
+                                    .padding(vertical = 12.dp, horizontal = 16.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (isSendingRequest) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(18.dp),
+                                            color = if (isPending) ErrorNeon else SurfaceBackground,
+                                            strokeWidth = 2.dp
+                                        )
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Text(
+                                            text = if (isPending) "Cancelling Request..." else "Sending Request...",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (isPending) ErrorNeon else SurfaceBackground
+                                        )
+                                    }
+                                } else if (isPending) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            Icons.Default.Clear,
+                                            contentDescription = null,
+                                            tint = ErrorNeon,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = "Cancel Request",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = ErrorNeon
+                                        )
+                                    }
+                                } else {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            Icons.Default.PersonAdd,
+                                            contentDescription = null,
+                                            tint = SurfaceBackground,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = "Add Friend",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = SurfaceBackground
+                                        )
+                                    }
                                 }
                             }
 
-                            if (formattedFriendsSince != null && (profile?.mutualFriendsCount ?: 0) > 0) {
-                                Spacer(modifier = Modifier.height(10.dp))
+                            if ((profile?.mutualFriendsCount ?: 0) > 0) {
+                                Spacer(modifier = Modifier.height(12.dp))
                                 HorizontalDivider(color = OutlineColor.copy(alpha = 0.4f))
                                 Spacer(modifier = Modifier.height(10.dp))
-                            }
 
-                            if ((profile?.mutualFriendsCount ?: 0) > 0) {
                                 val mutualCount = profile!!.mutualFriendsCount
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clickable { loadMutualFriends() },
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable { loadMutualFriends() }
+                                        .padding(vertical = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text("🫂", fontSize = 18.sp)
@@ -677,15 +846,17 @@ fun FriendProfileScreen(
                             onClick = { showReportConfirmDialog = true }
                         )
 
-                        HorizontalDivider(color = OutlineColor.copy(alpha = 0.4f))
+                        if (profile?.areFriends == true) {
+                            HorizontalDivider(color = OutlineColor.copy(alpha = 0.4f))
 
-                        ManagementRow(
-                            icon = Icons.Default.PersonOff,
-                            label = "Remove Friend",
-                            tint = ErrorNeon,
-                            isDestructive = true,
-                            onClick = { showRemoveConfirmDialog = true }
-                        )
+                            ManagementRow(
+                                icon = Icons.Default.PersonOff,
+                                label = "Remove Friend",
+                                tint = ErrorNeon,
+                                isDestructive = true,
+                                onClick = { showRemoveConfirmDialog = true }
+                            )
+                        }
                     }
                 }
             }

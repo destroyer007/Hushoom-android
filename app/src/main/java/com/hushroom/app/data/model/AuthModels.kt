@@ -226,15 +226,16 @@ data class PendingRequestsResponse(
 )
 
 data class BlockedUserDto(
-    val userId: String,
-    val name: String? = null,
-    val username: String? = null,
-    val thumbnailUrl: String? = null
+    @SerializedName("userId") val userId: String,
+    @SerializedName("name") val name: String? = null,
+    @SerializedName("username") val username: String? = null,
+    @SerializedName("thumbnailUrl") val thumbnailUrl: String? = null
 )
 
 data class BlockedUsersResponse(
-    val users: List<BlockedUserDto>? = null,
-    val success: Boolean? = null
+    @SerializedName("users") val users: List<BlockedUserDto>? = null,
+    @SerializedName("success") val success: Boolean? = null,
+    @SerializedName("count") val count: Int? = null
 )
 
 data class CloseFriendDto(
@@ -257,5 +258,17 @@ data class FriendRequestSendRequest(
     @SerializedName("toUserId") val toUserId: String,
     @SerializedName("to_user_id") val to_user_id: String = toUserId
 )
+
+data class CancelFriendRequest(
+    @SerializedName("toUserId") val toUserId: String? = null,
+    @SerializedName("to_user_id") val to_user_id: String? = toUserId,
+    @SerializedName("targetUserId") val targetUserId: String? = toUserId,
+    @SerializedName("target_user_id") val target_user_id: String? = toUserId,
+    @SerializedName("userId") val userId: String? = toUserId,
+    @SerializedName("user_id") val user_id: String? = toUserId,
+    @SerializedName("userB") val userB: String? = toUserId,
+    @SerializedName("user_b") val user_b: String? = toUserId
+)
+
 
 

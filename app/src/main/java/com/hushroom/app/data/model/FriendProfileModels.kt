@@ -9,6 +9,7 @@ data class FriendPublicProfile(
     @SerializedName("bio") val bio: String? = null,
     @SerializedName("profile_pic_url") val profilePicUrl: String? = null,
     @SerializedName("is_online") val isOnline: Boolean = false,
+    @SerializedName("are_friends") val areFriends: Boolean = false,
     @SerializedName("is_in_close_circle") val isInCloseCircle: Boolean = false,
     @SerializedName("is_muted") val isMuted: Boolean = false,
     @SerializedName("is_blocked") val isBlocked: Boolean = false,
@@ -16,7 +17,9 @@ data class FriendPublicProfile(
     @SerializedName("friends_since") val friendsSince: String? = null,
     @SerializedName("mutual_friends_count") val mutualFriendsCount: Int = 0,
     @SerializedName("shared_groups") val sharedGroups: List<String>? = null,
-    @SerializedName("tags") val tags: List<String>? = null
+    @SerializedName("tags") val tags: List<String>? = null,
+    @SerializedName("relationship") val relationship: String? = null,
+    @SerializedName("has_pending_request") val hasPendingRequest: Boolean = false
 )
 
 data class FriendVibeDto(

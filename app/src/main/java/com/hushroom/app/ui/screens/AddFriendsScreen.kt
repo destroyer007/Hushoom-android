@@ -7,6 +7,7 @@ import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -63,11 +64,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.hushroom.app.HushroomApp
+import com.hushroom.app.data.remote.performCancelFriendRequest
 import com.hushroom.app.data.model.Contact
 import com.hushroom.app.data.model.FriendRequestSendRequest
 import com.hushroom.app.data.model.PendingRequestDto
 import com.hushroom.app.data.model.SearchUserDto
 import com.hushroom.app.data.model.parseUserSearchResponse
+import com.hushroom.app.ui.theme.ErrorNeon
 import com.hushroom.app.ui.theme.OnSurface
 import com.hushroom.app.ui.theme.OnSurfaceVariant
 import com.hushroom.app.ui.theme.OutlineColor
@@ -104,6 +107,7 @@ fun AddFriendsScreen(
 
     val sentRequests = remember { mutableStateListOf<String>() }
     val sendingIds = remember { mutableStateListOf<String>() }
+    val cancellingIds = remember { mutableStateListOf<String>() }
 
     val pendingRequests = remember { mutableStateListOf<PendingRequestDto>() }
     var pendingLoading by remember { mutableStateOf(true) }
@@ -288,6 +292,52 @@ fun AddFriendsScreen(
         }
     }
 
+    val handleCancelRequest: (String) -> Unit = { userId ->
+        if (!cancellingIds.contains(userId)) {
+            scope.launch {
+                cancellingIds.add(userId)
+                try {
+                    val res = apiService.performCancelFriendRequest(userId)
+                    if (res.isSuccessful || res.code() == 200 || res.code() == 204) {
+                        sentRequests.remove(userId)
+
+                        val nfIdx = nonFriends.indexOfFirst { it.user_id == userId }
+                        if (nfIdx != -1) {
+                            val existing = nonFriends[nfIdx]
+                            nonFriends[nfIdx] = SearchUserDto(
+                                rawUserId = existing.user_id,
+                                rawUsername = existing.username,
+                                rawName = existing.name,
+                                profile_pic_url = existing.profile_pic_url,
+                                rawRelationship = "none"
+                            )
+                        }
+
+                        val sugIdx = suggestions.indexOfFirst { it.user_id == userId }
+                        if (sugIdx != -1) {
+                            val existing = suggestions[sugIdx]
+                            suggestions[sugIdx] = SearchUserDto(
+                                rawUserId = existing.user_id,
+                                rawUsername = existing.username,
+                                rawName = existing.name,
+                                profile_pic_url = existing.profile_pic_url,
+                                rawRelationship = "none"
+                            )
+                        }
+
+                        Toast.makeText(context, "Friend request cancelled", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(context, "Could not cancel request", Toast.LENGTH_SHORT).show()
+                    }
+                } catch (e: Exception) {
+                    Toast.makeText(context, "Network error: ${e.message}", Toast.LENGTH_SHORT).show()
+                } finally {
+                    cancellingIds.remove(userId)
+                }
+            }
+        }
+    }
+
     val handleAction: (String, String) -> Unit = { requestId, action ->
         scope.launch {
             actioningIds.add(requestId)
@@ -433,16 +483,19 @@ fun AddFriendsScreen(
                             itemsIndexed(nonFriends, key = { index, user -> if (user.user_id.isNotBlank()) "nf_${user.user_id}" else "nf_idx_$index" }) { _, user ->
                                 val isRequested = (user.user_id.isNotBlank() && sentRequests.contains(user.user_id)) || user.relationship == "pending_sent"
                                 val isSending = user.user_id.isNotBlank() && sendingIds.contains(user.user_id)
+                                val isCancelling = user.user_id.isNotBlank() && cancellingIds.contains(user.user_id)
                                 val isAlreadyFriend = user.relationship == "friends"
                                 val isPendingReceived = user.relationship == "pending_received"
 
                                 SearchUserRow(
                                     user = user,
                                     isSending = isSending,
+                                    isCancelling = isCancelling,
                                     isRequested = isRequested,
                                     isAlreadyFriend = isAlreadyFriend,
                                     isPendingReceived = isPendingReceived,
                                     onSendRequest = { handleSendRequest(user.user_id) },
+                                    onCancelRequest = { handleCancelRequest(user.user_id) },
                                     onUserClick = { if (user.user_id.isNotBlank()) onNavigateToFriendProfile(user.user_id) }
                                 )
                             }
@@ -615,16 +668,19 @@ fun AddFriendsScreen(
                         ) { _, user ->
                             val isRequested = (user.user_id.isNotBlank() && sentRequests.contains(user.user_id)) || user.relationship == "pending_sent"
                             val isSending = user.user_id.isNotBlank() && sendingIds.contains(user.user_id)
+                            val isCancelling = user.user_id.isNotBlank() && cancellingIds.contains(user.user_id)
                             val isAlreadyFriend = user.relationship == "friends"
                             val isPendingReceived = user.relationship == "pending_received"
 
                             SearchUserRow(
                                 user = user,
                                 isSending = isSending,
+                                isCancelling = isCancelling,
                                 isRequested = isRequested,
                                 isAlreadyFriend = isAlreadyFriend,
                                 isPendingReceived = isPendingReceived,
                                 onSendRequest = { handleSendRequest(user.user_id) },
+                                onCancelRequest = { handleCancelRequest(user.user_id) },
                                 onUserClick = { if (user.user_id.isNotBlank()) onNavigateToFriendProfile(user.user_id) }
                             )
                         }
@@ -704,10 +760,12 @@ fun AddFriendsScreen(
 fun SearchUserRow(
     user: SearchUserDto,
     isSending: Boolean,
+    isCancelling: Boolean = false,
     isRequested: Boolean,
     isAlreadyFriend: Boolean,
     isPendingReceived: Boolean,
     onSendRequest: () -> Unit,
+    onCancelRequest: () -> Unit = {},
     onUserClick: () -> Unit = {}
 ) {
     val name = user.name.takeIf { !it.isNullOrBlank() } ?: user.username
@@ -729,7 +787,10 @@ fun SearchUserRow(
                 .clip(CircleShape)
                 .background(SurfaceContainerHigh)
                 .border(1.dp, PrimaryElectricPurple.copy(alpha = 0.4f), CircleShape)
-                .clickable { onUserClick() },
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) { onUserClick() },
             contentAlignment = Alignment.Center
         ) {
             if (!user.profile_pic_url.isNullOrBlank()) {
@@ -751,7 +812,14 @@ fun SearchUserRow(
 
         Spacer(modifier = Modifier.width(12.dp))
 
-        Column(modifier = Modifier.weight(1f)) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) { onUserClick() }
+        ) {
             Text(
                 text = name,
                 style = MaterialTheme.typography.bodyMedium,
@@ -766,7 +834,7 @@ fun SearchUserRow(
         }
 
         when {
-            isSending -> {
+            isSending || isCancelling -> {
                 CircularProgressIndicator(
                     color = PrimaryElectricPurple,
                     modifier = Modifier.size(20.dp),
@@ -800,15 +868,15 @@ fun SearchUserRow(
             }
             isRequested -> {
                 OutlinedButton(
-                    onClick = {},
-                    enabled = false,
+                    onClick = onCancelRequest,
                     shape = RoundedCornerShape(20.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                     colors = ButtonDefaults.outlinedButtonColors(
-                        disabledContentColor = OnSurfaceVariant.copy(alpha = 0.6f)
-                    )
+                        contentColor = ErrorNeon
+                    ),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, ErrorNeon.copy(alpha = 0.6f))
                 ) {
-                    Text("Requested", fontSize = 12.sp, fontWeight = FontWeight.Normal)
+                    Text("Cancel Request", fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 }
             }
             isPendingReceived -> {
@@ -873,7 +941,10 @@ fun PendingRequestRow(
                 .clip(CircleShape)
                 .background(SurfaceContainerHigh)
                 .border(1.dp, PrimaryElectricPurple.copy(alpha = 0.4f), CircleShape)
-                .clickable { onUserClick() },
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) { onUserClick() },
             contentAlignment = Alignment.Center
         ) {
             if (!request.profile_pic_url.isNullOrBlank()) {
@@ -895,7 +966,14 @@ fun PendingRequestRow(
 
         Spacer(modifier = Modifier.width(12.dp))
 
-        Column(modifier = Modifier.weight(1f)) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) { onUserClick() }
+        ) {
             Text(
                 text = name,
                 style = MaterialTheme.typography.bodyMedium,

@@ -4,6 +4,7 @@ import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -77,7 +78,7 @@ fun BlockedUsersScreen(
     val scope = rememberCoroutineScope()
     val apiService = HushroomApp.instance.apiClient.apiService
 
-    val blockedUsers = remember { mutableStateListOf<BlockedUserDto>() }
+    var blockedUsers by remember { mutableStateOf<List<BlockedUserDto>>(emptyList()) }
     var searchQuery by remember { mutableStateOf("") }
     var isLoading by remember { mutableStateOf(true) }
     val unblockingIds = remember { mutableStateListOf<String>() }
@@ -85,13 +86,17 @@ fun BlockedUsersScreen(
     LaunchedEffect(Unit) {
         try {
             val response = apiService.getBlockedUsers()
-            val list = response.body()?.users
+            val body = response.body()
+            android.util.Log.d("BlockedUsersScreen", "Response code: ${response.code()}, body: $body")
+            val list = body?.users
             if (response.isSuccessful && list != null) {
-                blockedUsers.clear()
-                blockedUsers.addAll(list)
+                blockedUsers = list
+                android.util.Log.d("BlockedUsersScreen", "Set ${list.size} blocked users to state")
+            } else {
+                android.util.Log.w("BlockedUsersScreen", "Response not successful or list is null")
             }
         } catch (e: Exception) {
-            // silent fallback
+            android.util.Log.e("BlockedUsersScreen", "Failed to fetch blocked users", e)
         } finally {
             isLoading = false
         }
@@ -103,7 +108,7 @@ fun BlockedUsersScreen(
             try {
                 val res = apiService.setBlockUser(userId, BlockUserRequest(false))
                 if (res.isSuccessful) {
-                    blockedUsers.removeAll { it.userId == userId }
+                    blockedUsers = blockedUsers.filter { it.userId != userId }
                     Toast.makeText(context, "User unblocked", Toast.LENGTH_SHORT).show()
                 } else {
                     Toast.makeText(context, "Could not unblock user", Toast.LENGTH_SHORT).show()
@@ -118,7 +123,7 @@ fun BlockedUsersScreen(
 
     val filtered = remember(blockedUsers, searchQuery) {
         val q = searchQuery.trim().lowercase()
-        if (q.isEmpty()) blockedUsers.toList()
+        if (q.isEmpty()) blockedUsers
         else blockedUsers.filter {
             (it.name?.lowercase()?.contains(q) == true) ||
                     (it.username?.lowercase()?.contains(q) == true)
@@ -238,7 +243,10 @@ fun BlockedUsersScreen(
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(SurfaceContainer)
                                 .border(1.dp, OutlineColor, RoundedCornerShape(14.dp))
-                                .clickable { onNavigateToFriendProfile(item.userId) }
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) { onNavigateToFriendProfile(item.userId) }
                                 .padding(12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {

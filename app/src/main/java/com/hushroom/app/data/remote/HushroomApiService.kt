@@ -3,6 +3,7 @@ package com.hushroom.app.data.remote
 import com.hushroom.app.data.model.AuthResponse
 import com.hushroom.app.data.model.BlockUserRequest
 import com.hushroom.app.data.model.BlockedUsersResponse
+import com.hushroom.app.data.model.CancelFriendRequest
 import com.hushroom.app.data.model.CloseFriendsResponse
 import com.hushroom.app.data.model.CreateMomentRequest
 import com.hushroom.app.data.model.FriendRequestSendRequest
@@ -72,6 +73,26 @@ interface HushroomApiService {
 
     @POST("api/v1/friend-requests")
     suspend fun sendFriendRequest(@Body request: FriendRequestSendRequest): Response<Map<String, Any>>
+
+    @POST("api/v1/friend-requests/cancel")
+    suspend fun cancelFriendRequest(
+        @Body request: CancelFriendRequest
+    ): Response<Map<String, Any>>
+
+    @POST("api/v1/friend-requests/{userId}/cancel")
+    suspend fun cancelFriendRequestTargetInPath(
+        @Path("userId") userId: String
+    ): Response<Map<String, Any>>
+
+    @DELETE("api/v1/friend-requests/{userId}")
+    suspend fun deleteFriendRequest(
+        @Path("userId") userId: String
+    ): Response<Map<String, Any>>
+
+    @DELETE("api/v1/friend-requests/cancel/{userId}")
+    suspend fun deleteCancelFriendRequest(
+        @Path("userId") userId: String
+    ): Response<Map<String, Any>>
 
     @GET("api/v1/friendships")
     suspend fun getFriends(): Response<FriendsResponse>
@@ -180,4 +201,34 @@ interface HushroomApiService {
     suspend fun leaveMoment(
         @Path("momentId") momentId: String
     ): Response<Map<String, Any>>
+}
+
+suspend fun HushroomApiService.performCancelFriendRequest(targetUserId: String): Response<Map<String, Any>> {
+    val req = CancelFriendRequest(toUserId = targetUserId)
+
+    // 1. POST api/v1/friend-requests/cancel with JSON body
+    try {
+        val res1 = cancelFriendRequest(req)
+        if (res1.isSuccessful || res1.code() == 200 || res1.code() == 204) return res1
+    } catch (_: Exception) {}
+
+    // 2. POST api/v1/friend-requests/{userId}/cancel
+    try {
+        val res2 = cancelFriendRequestTargetInPath(targetUserId)
+        if (res2.isSuccessful || res2.code() == 200 || res2.code() == 204) return res2
+    } catch (_: Exception) {}
+
+    // 3. DELETE api/v1/friend-requests/{userId}
+    try {
+        val res3 = deleteFriendRequest(targetUserId)
+        if (res3.isSuccessful || res3.code() == 200 || res3.code() == 204) return res3
+    } catch (_: Exception) {}
+
+    // 4. DELETE api/v1/friend-requests/cancel/{userId}
+    try {
+        val res4 = deleteCancelFriendRequest(targetUserId)
+        if (res4.isSuccessful || res4.code() == 200 || res4.code() == 204) return res4
+    } catch (_: Exception) {}
+
+    return cancelFriendRequest(req)
 }

@@ -28,6 +28,12 @@ import com.hushroom.app.ui.screens.ProfileScreen
 import com.hushroom.app.ui.theme.HushroomTheme
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -35,16 +41,26 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             HushroomTheme {
-                val navController = rememberNavController()
-                val isLoggedIn = HushroomApp.instance.sessionManager.isLoggedIn
-                val startDest = if (isLoggedIn) Screen.Home.route else Screen.Login.route
-
-                CallOverlayScreen()
-
-                NavHost(
-                    navController = navController,
-                    startDestination = startDest
+                val keyboardController = LocalSoftwareKeyboardController.current
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(Unit) {
+                            detectTapGestures(onTap = {
+                                keyboardController?.hide()
+                            })
+                        }
                 ) {
+                    val navController = rememberNavController()
+                    val isLoggedIn = HushroomApp.instance.sessionManager.isLoggedIn
+                    val startDest = if (isLoggedIn) Screen.Home.route else Screen.Login.route
+
+                    CallOverlayScreen()
+
+                    NavHost(
+                        navController = navController,
+                        startDestination = startDest
+                    ) {
                     composable(Screen.Login.route) {
                         LoginScreen(
                             onLoginSuccess = {
@@ -235,4 +251,5 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+}
 }
