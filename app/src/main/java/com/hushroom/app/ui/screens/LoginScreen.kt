@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,12 +23,11 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Email
-import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Phone
+import androidx.compose.material.icons.filled.Pin
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -40,6 +38,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -57,15 +56,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.gson.Gson
 import com.hushroom.app.HushroomApp
 import com.hushroom.app.data.model.AuthResponse
-import com.hushroom.app.data.model.LoginRequest
-import com.hushroom.app.data.model.SignupRequest
+import com.hushroom.app.data.model.SendOtpRequest
+import com.hushroom.app.data.model.VerifyOtpRequest
 import kotlinx.coroutines.launch
 import retrofit2.Response
 
@@ -75,9 +72,10 @@ fun LoginScreen(
 ) {
     var isSignupMode by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
-    var identifier by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var passwordVisible by remember { mutableStateOf(false) }
+    var phone by remember { mutableStateOf("") }
+    var otpCode by remember { mutableStateOf("") }
+    var isOtpSent by remember { mutableStateOf(false) }
+    var mockOtp by remember { mutableStateOf<String?>(null) }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var successMessage by remember { mutableStateOf<String?>(null) }
@@ -87,21 +85,67 @@ fun LoginScreen(
     val focusManager = LocalFocusManager.current
     val scrollState = rememberScrollState()
 
-    fun handleAuthSubmit() {
+    fun handleSendOtp() {
         focusManager.clearFocus()
 
         if (isSignupMode && name.isBlank()) {
-            errorMessage = "Name is required."
+            errorMessage = "Name is required for sign up."
             successMessage = null
             return
         }
-        if (identifier.isBlank()) {
-            errorMessage = "Mobile or email is required."
+
+        if (phone.isBlank()) {
+            errorMessage = "Mobile number is required."
             successMessage = null
             return
         }
-        if (password.isBlank()) {
-            errorMessage = "Password is required."
+
+        isLoading = true
+        errorMessage = null
+        successMessage = null
+
+        scope.launch {
+            try {
+                val apiService = HushroomApp.instance.apiClient.apiService
+                val response = apiService.sendOtp(SendOtpRequest(phone = phone.trim()))
+
+                if (response.isSuccessful) {
+                    val body = response.body()
+                    if (body != null && body.success) {
+                        isOtpSent = true
+                        mockOtp = body.otp
+                        if (!body.otp.isNullOrBlank()) {
+                            otpCode = body.otp
+                        }
+                        successMessage = "OTP sent to ${phone.trim()}"
+                        errorMessage = null
+                    } else {
+                        errorMessage = body?.error ?: body?.message ?: "Failed to send OTP. Please try again."
+                    }
+                } else {
+                    errorMessage = parseErrorResponse(response)
+                }
+            } catch (e: Exception) {
+                val currentUrl = HushroomApp.instance.sessionManager.baseUrl
+                val details = e.localizedMessage ?: "Connection timed out"
+                errorMessage = "Cannot connect to backend ($details) at:\n$currentUrl\n\n• For Android Emulator: use http://10.0.2.2:8000\n• For physical phone: use PC Wi-Fi IP (e.g., http://192.168.x.x:8000)"
+            } finally {
+                isLoading = false
+            }
+        }
+    }
+
+    fun handleVerifyOtp() {
+        focusManager.clearFocus()
+
+        if (isSignupMode && name.isBlank()) {
+            errorMessage = "Name is required for sign up."
+            successMessage = null
+            return
+        }
+
+        if (otpCode.isBlank()) {
+            errorMessage = "Please enter the OTP code."
             successMessage = null
             return
         }
@@ -115,55 +159,33 @@ fun LoginScreen(
                 val apiService = HushroomApp.instance.apiClient.apiService
                 val sessionManager = HushroomApp.instance.sessionManager
 
-                if (isSignupMode) {
-                    val response = apiService.signup(
-                        SignupRequest(
-                            identifier = identifier.trim(),
-                            password = password,
-                            name = name.trim()
-                        )
+                val response = apiService.verifyOtp(
+                    VerifyOtpRequest(
+                        phone = phone.trim(),
+                        code = otpCode.trim(),
+                        name = if (isSignupMode && name.isNotBlank()) name.trim() else null
                     )
-                    if (response.isSuccessful) {
-                        val body = response.body()
-                        if (body != null && body.success != false) {
-                            // Signup successful! Return back to Login screen for the user to sign in
-                            isSignupMode = false
-                            password = ""
-                            successMessage = "Account created successfully! Please sign in with your password."
-                            errorMessage = null
-                        } else {
-                            errorMessage = body?.error ?: body?.message ?: "Signup failed. Please try again."
+                )
+
+                if (response.isSuccessful) {
+                    val body = response.body()
+                    if (body != null && body.success && !body.token.isNullOrBlank()) {
+                        sessionManager.token = body.token
+                        body.user?.let { user ->
+                            sessionManager.currentUser = user
                         }
+                        HushroomApp.instance.socketService.connect()
+                        onLoginSuccess()
                     } else {
-                        errorMessage = parseErrorResponse(response)
+                        errorMessage = body?.error ?: body?.message ?: "Verification failed. Invalid OTP."
                     }
                 } else {
-                    val response = apiService.login(
-                        LoginRequest(
-                            identifier = identifier.trim(),
-                            password = password
-                        )
-                    )
-                    if (response.isSuccessful) {
-                        val body = response.body()
-                        if (body != null && body.success && !body.token.isNullOrBlank()) {
-                            sessionManager.token = body.token
-                            body.user?.let { user ->
-                                sessionManager.currentUser = user
-                            }
-                            HushroomApp.instance.socketService.connect()
-                            onLoginSuccess()
-                        } else {
-                            errorMessage = body?.error ?: body?.message ?: "Login failed. Please check your credentials."
-                        }
-                    } else {
-                        errorMessage = parseErrorResponse(response)
-                    }
+                    errorMessage = parseErrorResponse(response)
                 }
             } catch (e: Exception) {
                 val currentUrl = HushroomApp.instance.sessionManager.baseUrl
                 val details = e.localizedMessage ?: "Connection timed out"
-                errorMessage = "Cannot connect to backend ($details) at:\n$currentUrl\n\n• For Android Emulator: use http://10.0.2.2:8000\n• For physical phone: use PC Wi-Fi IP (e.g., http://192.168.x.x:8000)"
+                errorMessage = "Cannot connect to backend ($details) at:\n$currentUrl"
             } finally {
                 isLoading = false
             }
@@ -178,7 +200,7 @@ fun LoginScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            // Soft Background Ambient Glows
+            // Ambient Background Glows
             Box(
                 modifier = Modifier
                     .offset(x = 120.dp, y = (-60).dp)
@@ -220,7 +242,7 @@ fun LoginScreen(
             ) {
                 Spacer(modifier = Modifier.height(20.dp))
 
-                // Logo Area & Server Settings Icon
+                // Top Header Row
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -248,7 +270,7 @@ fun LoginScreen(
                     IconButton(onClick = { showSettingsDialog = true }) {
                         Icon(
                             imageVector = Icons.Default.Settings,
-                            contentDescription = "Server IP Settings",
+                            contentDescription = "Server Settings",
                             tint = MaterialTheme.colorScheme.primary
                         )
                     }
@@ -256,9 +278,15 @@ fun LoginScreen(
 
                 Spacer(modifier = Modifier.height(36.dp))
 
-                // Header
+                // Title Area
                 Text(
-                    text = if (isSignupMode) "find your space" else "welcome back",
+                    text = if (isOtpSent) {
+                        "enter verification code"
+                    } else if (isSignupMode) {
+                        "create your account"
+                    } else {
+                        "welcome back"
+                    },
                     style = MaterialTheme.typography.headlineLarge,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
@@ -267,54 +295,117 @@ fun LoginScreen(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 Text(
-                    text = if (isSignupMode)
-                        "create an account and step into the moment."
-                    else
-                        "your spaces are waiting for you.",
+                    text = if (isOtpSent) {
+                        "we sent a 6-digit OTP code to ${phone.ifBlank { "your phone" }}."
+                    } else if (isSignupMode) {
+                        "enter your name and mobile number to get started."
+                    } else {
+                        "enter your mobile number to sign in with OTP."
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
                 Spacer(modifier = Modifier.height(32.dp))
 
-                // Input Form
+                // Form Fields Container
                 Column(
                     verticalArrangement = Arrangement.spacedBy(18.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    AnimatedVisibility(
-                        visible = isSignupMode,
-                        enter = fadeIn(),
-                        exit = fadeOut()
-                    ) {
+                    if (!isOtpSent) {
+                        // Compulsory Name Field (ONLY visible in Signup mode)
+                        AnimatedVisibility(
+                            visible = isSignupMode,
+                            enter = fadeIn(),
+                            exit = fadeOut()
+                        ) {
+                            Column {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = "your name",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                    Text(
+                                        text = " *",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.error,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(6.dp))
+                                OutlinedTextField(
+                                    value = name,
+                                    onValueChange = {
+                                        name = it
+                                        errorMessage = null
+                                    },
+                                    placeholder = {
+                                        Text("enter your full name", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f))
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Default.Person,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                    },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(
+                                        capitalization = KeyboardCapitalization.Words,
+                                        imeAction = ImeAction.Next
+                                    ),
+                                    keyboardActions = KeyboardActions(
+                                        onNext = { focusManager.moveFocus(FocusDirection.Down) }
+                                    ),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedContainerColor = MaterialTheme.colorScheme.surface,
+                                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                                        unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
+                                        focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                                        unfocusedTextColor = MaterialTheme.colorScheme.onSurface
+                                    ),
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+
+                        // Mobile Number Field
                         Column {
                             Text(
-                                text = "your name",
+                                text = "mobile number",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontWeight = FontWeight.Medium
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             OutlinedTextField(
-                                value = name,
-                                onValueChange = { name = it },
+                                value = phone,
+                                onValueChange = {
+                                    phone = it
+                                    errorMessage = null
+                                },
                                 placeholder = {
-                                    Text("what do we call you?", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f))
+                                    Text("+91 98765 43210", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f))
                                 },
                                 leadingIcon = {
                                     Icon(
-                                        Icons.Default.Person,
+                                        Icons.Default.Phone,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.primary
                                     )
                                 },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(
-                                    capitalization = KeyboardCapitalization.Words,
-                                    imeAction = ImeAction.Next
+                                    keyboardType = KeyboardType.Phone,
+                                    imeAction = ImeAction.Done
                                 ),
                                 keyboardActions = KeyboardActions(
-                                    onNext = { focusManager.moveFocus(FocusDirection.Down) }
+                                    onDone = { handleSendOtp() }
                                 ),
                                 colors = OutlinedTextFieldDefaults.colors(
                                     focusedContainerColor = MaterialTheme.colorScheme.surface,
@@ -328,108 +419,113 @@ fun LoginScreen(
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
-                    }
-
-                    // Mobile or Email
-                    Column {
-                        Text(
-                            text = "mobile or email",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        OutlinedTextField(
-                            value = identifier,
-                            onValueChange = { identifier = it },
-                            placeholder = {
-                                Text("+91 98765 43210 or you@example.com", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f))
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    Icons.Default.Email,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary
+                    } else {
+                        // Phone Number Summary with Edit action
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(
+                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                    RoundedCornerShape(12.dp)
                                 )
-                            },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.Email,
-                                imeAction = ImeAction.Next
-                            ),
-                            keyboardActions = KeyboardActions(
-                                onNext = { focusManager.moveFocus(FocusDirection.Down) }
-                            ),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = MaterialTheme.colorScheme.surface,
-                                unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                                focusedBorderColor = MaterialTheme.colorScheme.primary,
-                                unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
-                                focusedTextColor = MaterialTheme.colorScheme.onSurface,
-                                unfocusedTextColor = MaterialTheme.colorScheme.onSurface
-                            ),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-
-                    // Password
-                    Column {
-                        Text(
-                            text = "password",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        OutlinedTextField(
-                            value = password,
-                            onValueChange = { password = it },
-                            placeholder = {
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column {
                                 Text(
-                                    if (isSignupMode) "min. 8 characters" else "enter your password",
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                                    text = "Mobile Number",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                            },
-                            leadingIcon = {
+                                Text(
+                                    text = phone,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            IconButton(onClick = {
+                                isOtpSent = false
+                                errorMessage = null
+                                successMessage = null
+                            }) {
                                 Icon(
-                                    Icons.Default.Lock,
-                                    contentDescription = null,
+                                    imageVector = Icons.Default.Edit,
+                                    contentDescription = "Edit Phone Number",
                                     tint = MaterialTheme.colorScheme.primary
                                 )
-                            },
-                            trailingIcon = {
-                                IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                            }
+                        }
+
+                        // OTP Code Field
+                        Column {
+                            Text(
+                                text = "6-digit OTP code",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            OutlinedTextField(
+                                value = otpCode,
+                                onValueChange = {
+                                    if (it.length <= 10) otpCode = it
+                                    errorMessage = null
+                                },
+                                placeholder = {
+                                    Text("enter OTP", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f))
+                                },
+                                leadingIcon = {
                                     Icon(
-                                        imageVector = if (passwordVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                                        contentDescription = if (passwordVisible) "Hide Password" else "Show Password",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        Icons.Default.Pin,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary
                                     )
-                                }
-                            },
-                            singleLine = true,
-                            visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.Password,
-                                imeAction = ImeAction.Done
-                            ),
-                            keyboardActions = KeyboardActions(
-                                onDone = { handleAuthSubmit() }
-                            ),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = MaterialTheme.colorScheme.surface,
-                                unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                                focusedBorderColor = MaterialTheme.colorScheme.primary,
-                                unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
-                                focusedTextColor = MaterialTheme.colorScheme.onSurface,
-                                unfocusedTextColor = MaterialTheme.colorScheme.onSurface
-                            ),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                                },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Number,
+                                    imeAction = ImeAction.Done
+                                ),
+                                keyboardActions = KeyboardActions(
+                                    onDone = { handleVerifyOtp() }
+                                ),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = MaterialTheme.colorScheme.surface,
+                                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                                    unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
+                                    focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                                    unfocusedTextColor = MaterialTheme.colorScheme.onSurface
+                                ),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+
+                        // Mock OTP Banner (Development Info)
+                        mockOtp?.let { code ->
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(
+                                        MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.4f),
+                                        RoundedCornerShape(10.dp)
+                                    )
+                                    .padding(10.dp)
+                            ) {
+                                Text(
+                                    text = "📲 [Mock Mode] Your OTP Code is: $code",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer
+                                )
+                            }
+                        }
                     }
 
-                    // Error Message Display with quick IP configuration action
+                    // Error Banner
                     errorMessage?.let { err ->
                         Column(
                             modifier = Modifier
@@ -464,7 +560,7 @@ fun LoginScreen(
                         }
                     }
 
-                    // Success Message Display
+                    // Success Banner
                     successMessage?.let { msg ->
                         Text(
                             text = msg,
@@ -477,9 +573,11 @@ fun LoginScreen(
 
                     Spacer(modifier = Modifier.height(8.dp))
 
-                    // Solid Material 3 Action Button
+                    // Primary Action Button
                     Button(
-                        onClick = { handleAuthSubmit() },
+                        onClick = {
+                            if (!isOtpSent) handleSendOtp() else handleVerifyOtp()
+                        },
                         enabled = !isLoading,
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(
@@ -499,39 +597,73 @@ fun LoginScreen(
                             )
                         } else {
                             Text(
-                                text = if (isSignupMode) "create account ✦" else "sign in →",
+                                text = if (!isOtpSent) "send OTP →" else "verify & continue ✦",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onPrimary
                             )
                         }
                     }
+
+                    if (isOtpSent) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TextButton(
+                                onClick = {
+                                    isOtpSent = false
+                                    errorMessage = null
+                                    successMessage = null
+                                }
+                            ) {
+                                Text(
+                                    "← Back",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+
+                            TextButton(
+                                onClick = { handleSendOtp() },
+                                enabled = !isLoading
+                            ) {
+                                Text(
+                                    "Resend OTP",
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
                 }
 
-                Spacer(modifier = Modifier.height(32.dp))
+                Spacer(modifier = Modifier.height(28.dp))
 
-                // Footer Toggle Link
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = if (isSignupMode) "already here? " else "new to hushroom? ",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = if (isSignupMode) "sign in" else "join now",
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.clickable {
-                            isSignupMode = !isSignupMode
-                            errorMessage = null
-                            successMessage = null
-                        }
-                    )
+                // Footer Mode Switcher Link
+                if (!isOtpSent) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (isSignupMode) "already have an account? " else "new to hushroom? ",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = if (isSignupMode) "sign in" else "join now",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.clickable {
+                                isSignupMode = !isSignupMode
+                                errorMessage = null
+                                successMessage = null
+                            }
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(20.dp))
@@ -556,7 +688,7 @@ fun LoginScreen(
     }
 }
 
-private fun parseErrorResponse(response: Response<AuthResponse>): String {
+private fun parseErrorResponse(response: Response<*>): String {
     val currentUrl = HushroomApp.instance.sessionManager.baseUrl
     return try {
         val errorJson = response.errorBody()?.string()

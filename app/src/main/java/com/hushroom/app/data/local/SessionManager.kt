@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
+import com.hushroom.app.BuildConfig
 import com.hushroom.app.data.model.AuthUser
 import com.hushroom.app.data.model.GroupChat
 
@@ -17,12 +18,13 @@ class SessionManager(context: Context) {
         private const val KEY_TOKEN = "auth_token"
         private const val KEY_USER = "auth_user"
         private const val KEY_BASE_URL = "base_url"
+        private const val KEY_LAST_CODE_DEFAULT_BASE_URL = "last_code_default_base_url"
         private const val KEY_GROUP_CHATS = "group_chats"
         private const val KEY_LAST_INTERACTION = "last_interaction_times"
         private const val KEY_LAST_MESSAGE_PREVIEWS = "last_message_previews"
 
-        // Your laptop's local Wi-Fi IP address
-        const val DEFAULT_BASE_URL = "http://192.168.1.10:8000"
+        // Base URL loaded dynamically from local.properties via BuildConfig
+        val DEFAULT_BASE_URL: String = BuildConfig.DEFAULT_BASE_URL
     }
 
     var token: String?
@@ -44,7 +46,18 @@ class SessionManager(context: Context) {
         }
 
     var baseUrl: String
-        get() = prefs.getString(KEY_BASE_URL, DEFAULT_BASE_URL) ?: DEFAULT_BASE_URL
+        get() {
+            val lastCodeDefault = prefs.getString(KEY_LAST_CODE_DEFAULT_BASE_URL, null)
+            if (lastCodeDefault != DEFAULT_BASE_URL) {
+                // Whenever DEFAULT_BASE_URL is changed in source code, automatically sync saved URL to it!
+                prefs.edit()
+                    .putString(KEY_BASE_URL, DEFAULT_BASE_URL)
+                    .putString(KEY_LAST_CODE_DEFAULT_BASE_URL, DEFAULT_BASE_URL)
+                    .apply()
+                return DEFAULT_BASE_URL
+            }
+            return prefs.getString(KEY_BASE_URL, DEFAULT_BASE_URL) ?: DEFAULT_BASE_URL
+        }
         set(value) = prefs.edit().putString(KEY_BASE_URL, value).apply()
 
     val isLoggedIn: Boolean

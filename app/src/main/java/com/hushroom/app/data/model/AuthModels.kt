@@ -15,7 +15,25 @@ data class AuthResponse(
     val token: String? = null,
     val user: AuthUser? = null,
     val error: String? = null,
-    val message: String? = null
+    val message: String? = null,
+    val isNewUser: Boolean? = null
+)
+
+data class SendOtpRequest(
+    val phone: String
+)
+
+data class SendOtpResponse(
+    val success: Boolean,
+    val message: String? = null,
+    val otp: String? = null,
+    val error: String? = null
+)
+
+data class VerifyOtpRequest(
+    val phone: String,
+    val code: String,
+    val name: String? = null
 )
 
 data class LoginRequest(

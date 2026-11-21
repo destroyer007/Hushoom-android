@@ -983,6 +983,25 @@ fun BackendSettingsDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { url = com.hushroom.app.data.local.SessionManager.DEFAULT_BASE_URL },
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
+                    ) {
+                        Text("Reset to Code IP", fontSize = 10.sp)
+                    }
+                    OutlinedButton(
+                        onClick = { url = "http://10.0.2.2:8000" },
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
+                    ) {
+                        Text("Emulator IP", fontSize = 10.sp)
+                    }
+                }
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
