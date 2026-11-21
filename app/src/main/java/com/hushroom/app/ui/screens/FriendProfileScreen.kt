@@ -1,5 +1,9 @@
 package com.hushroom.app.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,16 +29,22 @@ import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PersonOff
 import androidx.compose.material.icons.filled.Phone
+import androidx.compose.material.icons.filled.QrCode
 import androidx.compose.material.icons.filled.Report
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -76,6 +86,8 @@ import com.hushroom.app.data.model.FriendRequestSendRequest
 import com.hushroom.app.data.model.MutualFriendDto
 import com.hushroom.app.data.model.RemoveFriendRequest
 import com.hushroom.app.data.model.SetConnectionFlagRequest
+import com.hushroom.app.data.model.parseUserSearchResponse
+import com.hushroom.app.ui.dialogs.ProfileQrCodeDialog
 import com.hushroom.app.ui.theme.ErrorNeon
 import com.hushroom.app.ui.theme.OnSurface
 import com.hushroom.app.ui.theme.OnSurfaceVariant
@@ -133,10 +145,59 @@ fun FriendProfileScreen(
     var showRemoveConfirmDialog by remember { mutableStateOf(false) }
     var showReportConfirmDialog by remember { mutableStateOf(false) }
 
+    var showShareMenu by remember { mutableStateOf(false) }
+    var showQrCodeDialog by remember { mutableStateOf(false) }
+
+    val friendIdentifier = (profile?.userId ?: userId).ifBlank { userId }
+    val friendProfileUrl = "https://hushroom.com/u/$friendIdentifier"
+
+    val copyProfileUrl = {
+        try {
+            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            val clip = ClipData.newPlainText("Profile URL", friendProfileUrl)
+            clipboard.setPrimaryClip(clip)
+            Toast.makeText(context, "Profile URL copied to clipboard", Toast.LENGTH_SHORT).show()
+        } catch (_: Exception) {
+            Toast.makeText(context, "Failed to copy URL", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val shareProfile = {
+        try {
+            val displayName = profile?.name ?: profile?.username ?: "Friend"
+            val sendIntent = Intent().apply {
+                action = Intent.ACTION_SEND
+                putExtra(Intent.EXTRA_TEXT, "Check out $displayName's profile on Hushroom: $friendProfileUrl")
+                type = "text/plain"
+            }
+            val shareIntent = Intent.createChooser(sendIntent, "Share Profile")
+            context.startActivity(shareIntent)
+        } catch (_: Exception) {
+            Toast.makeText(context, "Cannot share profile", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     LaunchedEffect(userId) {
         isLoading = true
+        var targetId = userId
         try {
-            val res = apiService.getFriendProfile(userId)
+            var res = apiService.getFriendProfile(targetId)
+            if (!res.isSuccessful || res.body()?.data == null) {
+                val searchRes = apiService.searchUsers(query = targetId)
+                if (searchRes.isSuccessful && searchRes.body() != null) {
+                    val parsed = parseUserSearchResponse(searchRes.body())
+                    val match = (parsed.friends + parsed.nonFriends).firstOrNull {
+                        it.username.equals(targetId, ignoreCase = true) ||
+                        it.user_id.equals(targetId, ignoreCase = true)
+                    } ?: (parsed.friends + parsed.nonFriends).firstOrNull()
+
+                    if (match != null && match.user_id.isNotBlank()) {
+                        targetId = match.user_id
+                        res = apiService.getFriendProfile(targetId)
+                    }
+                }
+            }
+
             if (res.isSuccessful && res.body()?.data != null) {
                 val p = res.body()!!.data!!
                 profile = p
@@ -150,7 +211,7 @@ fun FriendProfileScreen(
         }
 
         try {
-            val grpRes = apiService.getCommonGroups(userId)
+            val grpRes = apiService.getCommonGroups(targetId)
             if (grpRes.isSuccessful && grpRes.body()?.data != null) {
                 commonGroups = grpRes.body()!!.data!!
             }
@@ -351,15 +412,7 @@ fun FriendProfileScreen(
         containerColor = SurfaceBackground,
         topBar = {
             TopAppBar(
-                title = {
-                    Text(
-                        "PUBLIC PROFILE",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = OnSurface,
-                        letterSpacing = 1.sp
-                    )
-                },
+                title = {},
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(
@@ -367,6 +420,65 @@ fun FriendProfileScreen(
                             contentDescription = "Back",
                             tint = OnSurface
                         )
+                    }
+                },
+                actions = {
+                    Box {
+                        IconButton(onClick = { showShareMenu = true }) {
+                            Icon(
+                                Icons.Default.MoreHoriz,
+                                contentDescription = "Share Profile Options",
+                                tint = OnSurface
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = showShareMenu,
+                            onDismissRequest = { showShareMenu = false },
+                            modifier = Modifier.background(SurfaceContainerHigh)
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Copy profile URL", color = OnSurface) },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Default.ContentCopy,
+                                        contentDescription = null,
+                                        tint = PrimaryElectricPurple
+                                    )
+                                },
+                                onClick = {
+                                    showShareMenu = false
+                                    copyProfileUrl()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("QR code", color = OnSurface) },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Default.QrCode,
+                                        contentDescription = null,
+                                        tint = SecondaryCyan
+                                    )
+                                },
+                                onClick = {
+                                    showShareMenu = false
+                                    showQrCodeDialog = true
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Share this profile", color = OnSurface) },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Default.Share,
+                                        contentDescription = null,
+                                        tint = TertiaryNeonGreen
+                                    )
+                                },
+                                onClick = {
+                                    showShareMenu = false
+                                    shareProfile()
+                                }
+                            )
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -1044,6 +1156,21 @@ fun FriendProfileScreen(
                 }
             },
             containerColor = SurfaceContainer
+        )
+    }
+
+    if (showQrCodeDialog) {
+        val displayName = profile?.name ?: profile?.username ?: "Friend"
+        val handle = profile?.username ?: ""
+        val rawAvatar = profile?.profilePicUrl
+        val avatarUrl = ImageUtils.sanitizeImageUrl(rawAvatar, sessionManager.baseUrl)
+
+        ProfileQrCodeDialog(
+            name = displayName,
+            username = handle,
+            profileUrl = friendProfileUrl,
+            avatarUrl = avatarUrl,
+            onDismissRequest = { showQrCodeDialog = false }
         )
     }
 }

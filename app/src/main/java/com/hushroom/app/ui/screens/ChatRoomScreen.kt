@@ -109,7 +109,6 @@ fun ChatRoomScreen(
     val apiService = app.apiClient.apiService
     val socketService = app.socketService
     val messages by socketService.messages.collectAsState()
-    val isConnected by socketService.isConnected.collectAsState()
     val listState = rememberLazyListState()
 
     var inputText by remember { mutableStateOf("") }
@@ -167,40 +166,23 @@ fun ChatRoomScreen(
         topBar = {
             TopAppBar(
                 title = {
-                    Column(
-                        modifier = Modifier.clickable { handleHeaderClick() }
+                    Row(
+                        modifier = Modifier.clickable { handleHeaderClick() },
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = title,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            if (isGroup) {
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Icon(
-                                    Icons.Default.Group,
-                                    contentDescription = "Group",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .size(6.dp)
-                                    .background(
-                                        if (isConnected) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error,
-                                        CircleShape
-                                    )
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = if (isConnected) "Live Ephemeral Chat" else "Offline Preview",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (isConnected) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        if (isGroup) {
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Icon(
+                                Icons.Default.Group,
+                                contentDescription = "Group",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
                             )
                         }
                     }

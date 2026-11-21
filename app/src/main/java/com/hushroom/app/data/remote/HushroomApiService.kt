@@ -65,6 +65,9 @@ interface HushroomApiService {
     @GET("api/v1/friend-requests/pending")
     suspend fun getPendingFriendRequests(): Response<PendingRequestsResponse>
 
+    @GET("api/v1/friend-requests/sent")
+    suspend fun getSentFriendRequests(): Response<PendingRequestsResponse>
+
     @POST("api/v1/friend-requests/{requestId}/{action}")
     suspend fun respondFriendRequest(
         @Path("requestId") requestId: String,

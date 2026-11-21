@@ -1,14 +1,17 @@
 package com.hushroom.app
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import androidx.navigation.navDeepLink
 import com.hushroom.app.ui.navigation.Screen
 import com.hushroom.app.ui.screens.AddFriendsScreen
 import com.hushroom.app.ui.screens.BlockedUsersScreen
@@ -36,6 +39,13 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 
 class MainActivity : ComponentActivity() {
+    private var navController: NavHostController? = null
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        navController?.handleDeepLink(intent)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -52,6 +62,7 @@ class MainActivity : ComponentActivity() {
                         }
                 ) {
                     val navController = rememberNavController()
+                    this@MainActivity.navController = navController
                     val isLoggedIn = HushroomApp.instance.sessionManager.isLoggedIn
                     val startDest = if (isLoggedIn) Screen.Home.route else Screen.Login.route
 
@@ -217,18 +228,60 @@ class MainActivity : ComponentActivity() {
 
                     composable(
                         route = Screen.FriendProfile.route,
-                        arguments = listOf(navArgument("userId") { type = NavType.StringType })
+                        arguments = listOf(navArgument("userId") { type = NavType.StringType }),
+                        deepLinks = listOf(
+                            navDeepLink { uriPattern = "https://hushroom.com/u/{userId}" },
+                            navDeepLink { uriPattern = "https://www.hushroom.com/u/{userId}" },
+                            navDeepLink { uriPattern = "http://hushroom.com/u/{userId}" },
+                            navDeepLink { uriPattern = "http://www.hushroom.com/u/{userId}" },
+                            navDeepLink { uriPattern = "https://hushroom.com/profile/{userId}" },
+                            navDeepLink { uriPattern = "http://hushroom.com/profile/{userId}" },
+                            navDeepLink { uriPattern = "hushroom://u/{userId}" },
+                            navDeepLink { uriPattern = "hushroom://profile/{userId}" }
+                        )
                     ) { backStackEntry ->
                         val userId = backStackEntry.arguments?.getString("userId") ?: ""
-                        FriendProfileScreen(
-                            userId = userId,
-                            onBack = { navController.popBackStack() },
-                            onNavigateToChat = { momentId, title, isGroup ->
-                                navController.navigate(
-                                    Screen.ChatRoom.createRoute(momentId, title, isGroup)
-                                )
-                            }
-                        )
+                        val currentUserId = HushroomApp.instance.sessionManager.currentUser?.id ?: ""
+                        val currentUsername = HushroomApp.instance.sessionManager.currentUser?.username ?: ""
+
+                        if (userId.isNotBlank() && (userId == currentUserId || userId.equals(currentUsername, ignoreCase = true))) {
+                            ProfileScreen(
+                                onBack = {
+                                    if (!navController.popBackStack()) {
+                                        navController.navigate(Screen.Home.route) {
+                                            popUpTo(0) { inclusive = true }
+                                        }
+                                    }
+                                },
+                                onLogout = {
+                                    navController.navigate(Screen.Login.route) {
+                                        popUpTo(0) { inclusive = true }
+                                    }
+                                },
+                                onNavigateToEditProfile = { navController.navigate(Screen.ProfileEdit.route) },
+                                onNavigateToFriends = { navController.navigate(Screen.FriendList.route) },
+                                onNavigateToFriendRequests = { navController.navigate(Screen.FriendRequests.route) },
+                                onNavigateToCloseFriends = { navController.navigate(Screen.CloseFriends.route) },
+                                onNavigateToAddFriends = { navController.navigate(Screen.AddFriends.route) },
+                                onNavigateToBlockedUsers = { navController.navigate(Screen.BlockedUsers.route) }
+                            )
+                        } else {
+                            FriendProfileScreen(
+                                userId = userId,
+                                onBack = {
+                                    if (!navController.popBackStack()) {
+                                        navController.navigate(Screen.Home.route) {
+                                            popUpTo(0) { inclusive = true }
+                                        }
+                                    }
+                                },
+                                onNavigateToChat = { momentId, title, isGroup ->
+                                    navController.navigate(
+                                        Screen.ChatRoom.createRoute(momentId, title, isGroup)
+                                    )
+                                }
+                            )
+                        }
                     }
 
                     composable(

@@ -1,6 +1,9 @@
 package com.hushroom.app.ui.screens
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -39,6 +42,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Edit
@@ -46,11 +50,13 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PauseCircle
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PersonSearch
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.QrCode
 import androidx.compose.material.icons.filled.ReportProblem
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shield
@@ -61,6 +67,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -104,6 +112,7 @@ import coil.request.ImageRequest
 import com.hushroom.app.HushroomApp
 import com.hushroom.app.data.model.AuthUser
 import com.hushroom.app.data.model.UpdateProfileRequest
+import com.hushroom.app.ui.dialogs.ProfileQrCodeDialog
 import com.hushroom.app.ui.theme.ErrorNeon
 import com.hushroom.app.ui.theme.OnSurface
 import com.hushroom.app.ui.theme.OnSurfaceVariant
@@ -170,6 +179,38 @@ fun ProfileScreen(
     var showDeleteDialog by remember { mutableStateOf(false) }
     var deleteInputText by remember { mutableStateOf("") }
     var isDeleting by remember { mutableStateOf(false) }
+
+    // Share Profile & QR Code states
+    var showShareMenu by remember { mutableStateOf(false) }
+    var showQrCodeDialog by remember { mutableStateOf(false) }
+
+    val profileIdentifier = (currentUser?.id ?: profileUsername.trim().removePrefix("@")).ifBlank { "user" }
+    val profileUrl = "https://hushroom.com/u/$profileIdentifier"
+
+    val copyProfileUrl = {
+        try {
+            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            val clip = ClipData.newPlainText("Profile URL", profileUrl)
+            clipboard.setPrimaryClip(clip)
+            Toast.makeText(context, "Profile URL copied to clipboard", Toast.LENGTH_SHORT).show()
+        } catch (_: Exception) {
+            Toast.makeText(context, "Failed to copy URL", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val shareProfile = {
+        try {
+            val sendIntent = Intent().apply {
+                action = Intent.ACTION_SEND
+                putExtra(Intent.EXTRA_TEXT, "Check out $profileName's profile on Hushroom: $profileUrl")
+                type = "text/plain"
+            }
+            val shareIntent = Intent.createChooser(sendIntent, "Share Profile")
+            context.startActivity(shareIntent)
+        } catch (_: Exception) {
+            Toast.makeText(context, "Cannot share profile", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     // Avatar preview viewer
     var showAvatarViewer by remember { mutableStateOf(false) }
@@ -400,15 +441,7 @@ fun ProfileScreen(
         containerColor = SurfaceBackground,
         topBar = {
             TopAppBar(
-                title = {
-                    Text(
-                        "ACCOUNT",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = OnSurface,
-                        letterSpacing = 1.sp
-                    )
-                },
+                title = {},
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(
@@ -416,6 +449,65 @@ fun ProfileScreen(
                             contentDescription = "Back",
                             tint = OnSurface
                         )
+                    }
+                },
+                actions = {
+                    Box {
+                        IconButton(onClick = { showShareMenu = true }) {
+                            Icon(
+                                Icons.Default.MoreHoriz,
+                                contentDescription = "Share Profile Options",
+                                tint = OnSurface
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = showShareMenu,
+                            onDismissRequest = { showShareMenu = false },
+                            modifier = Modifier.background(SurfaceContainerHigh)
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Copy profile URL", color = OnSurface) },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Default.ContentCopy,
+                                        contentDescription = null,
+                                        tint = PrimaryElectricPurple
+                                    )
+                                },
+                                onClick = {
+                                    showShareMenu = false
+                                    copyProfileUrl()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("QR code", color = OnSurface) },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Default.QrCode,
+                                        contentDescription = null,
+                                        tint = SecondaryCyan
+                                    )
+                                },
+                                onClick = {
+                                    showShareMenu = false
+                                    showQrCodeDialog = true
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Share this profile", color = OnSurface) },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Default.Share,
+                                        contentDescription = null,
+                                        tint = TertiaryNeonGreen
+                                    )
+                                },
+                                onClick = {
+                                    showShareMenu = false
+                                    shareProfile()
+                                }
+                            )
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -646,7 +738,7 @@ fun ProfileScreen(
                     icon = Icons.Default.PersonSearch,
                     iconBg = TertiaryNeonGreen.copy(alpha = 0.15f),
                     iconColor = TertiaryNeonGreen,
-                    title = "Find Friends",
+                    title = "Add Friends",
                     onClick = onNavigateToAddFriends
                 )
 
@@ -1222,6 +1314,16 @@ fun ProfileScreen(
                 }
             },
             containerColor = SurfaceContainer
+        )
+    }
+
+    if (showQrCodeDialog) {
+        ProfileQrCodeDialog(
+            name = profileName,
+            username = profileUsername,
+            profileUrl = profileUrl,
+            avatarUrl = profileThumbnailUrl ?: profileOriginalUrl,
+            onDismissRequest = { showQrCodeDialog = false }
         )
     }
 
