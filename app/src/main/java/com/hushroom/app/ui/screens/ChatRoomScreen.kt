@@ -350,29 +350,29 @@ fun MessageBubble(message: ChatMessage) {
                 .widthIn(min = 90.dp, max = 290.dp)
                 .clip(
                     RoundedCornerShape(
-                        topStart = 16.dp,
-                        topEnd = 16.dp,
-                        bottomStart = if (isOwn) 16.dp else 4.dp,
-                        bottomEnd = if (isOwn) 4.dp else 16.dp
+                        topStart = 18.dp,
+                        topEnd = 18.dp,
+                        bottomStart = if (isOwn) 18.dp else 4.dp,
+                        bottomEnd = if (isOwn) 4.dp else 18.dp
                     )
                 )
                 .background(
                     if (isOwn) {
-                        MaterialTheme.colorScheme.primaryContainer
+                        MaterialTheme.colorScheme.primary
                     } else {
-                        MaterialTheme.colorScheme.surfaceVariant
+                        com.hushroom.app.ui.theme.GlassSurfaceFill
                     }
                 )
                 .border(
                     1.dp,
                     if (message.remainingSeconds <= 15) MaterialTheme.colorScheme.error.copy(alpha = fadingAlpha)
-                    else if (isOwn) MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)
-                    else MaterialTheme.colorScheme.outline.copy(alpha = 0.2f),
+                    else if (isOwn) MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
+                    else com.hushroom.app.ui.theme.GlassBorderStroke,
                     RoundedCornerShape(
-                        topStart = 16.dp,
-                        topEnd = 16.dp,
-                        bottomStart = if (isOwn) 16.dp else 4.dp,
-                        bottomEnd = if (isOwn) 4.dp else 16.dp
+                        topStart = 18.dp,
+                        topEnd = 18.dp,
+                        bottomStart = if (isOwn) 18.dp else 4.dp,
+                        bottomEnd = if (isOwn) 4.dp else 18.dp
                     )
                 )
                 .padding(horizontal = 14.dp, vertical = 10.dp)
@@ -380,7 +380,7 @@ fun MessageBubble(message: ChatMessage) {
             Column {
                 Text(
                     text = message.content,
-                    color = if (isOwn) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                    color = if (isOwn) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                     fontSize = 15.sp,
                     lineHeight = 21.sp
                 )
@@ -398,13 +398,13 @@ fun ChatInputBar(
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surface,
-        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+        color = com.hushroom.app.ui.theme.GlassSurfaceFill,
+        border = androidx.compose.foundation.BorderStroke(1.dp, com.hushroom.app.ui.theme.GlassBorderStroke)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             // Input Box
@@ -415,23 +415,23 @@ fun ChatInputBar(
                 placeholder = {
                     Text(
                         "Type an ephemeral message...",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                         fontSize = 14.sp
                     )
                 },
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    focusedContainerColor = MaterialTheme.colorScheme.surface,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
                     focusedBorderColor = MaterialTheme.colorScheme.primary,
-                    unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
+                    unfocusedBorderColor = com.hushroom.app.ui.theme.GlassBorderStroke,
                     focusedTextColor = MaterialTheme.colorScheme.onSurface,
                     unfocusedTextColor = MaterialTheme.colorScheme.onSurface
                 ),
-                shape = RoundedCornerShape(20.dp),
+                shape = RoundedCornerShape(22.dp),
                 maxLines = 4
             )
 
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(10.dp))
 
             // Send Button
             IconButton(
@@ -440,12 +440,14 @@ fun ChatInputBar(
                 colors = IconButtonDefaults.iconButtonColors(
                     containerColor = MaterialTheme.colorScheme.primary,
                     disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant
-                )
+                ),
+                modifier = Modifier.size(46.dp)
             ) {
                 Icon(
                     Icons.AutoMirrored.Filled.Send,
                     contentDescription = "Send",
-                    tint = if (text.trim().isNotEmpty()) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                    tint = if (text.trim().isNotEmpty()) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
                 )
             }
         }

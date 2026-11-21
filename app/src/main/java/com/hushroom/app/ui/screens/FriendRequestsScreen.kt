@@ -161,11 +161,10 @@ fun FriendRequestsScreen(
             TopAppBar(
                 title = {
                     Text(
-                        "FRIEND REQUESTS",
-                        style = MaterialTheme.typography.titleMedium,
+                        "Friend Requests",
+                        style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
-                        color = OnSurface,
-                        letterSpacing = 1.sp
+                        color = OnSurface
                     )
                 },
                 navigationIcon = {
@@ -192,22 +191,22 @@ fun FriendRequestsScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(SurfaceContainer)
-                    .border(1.dp, OutlineColor, RoundedCornerShape(12.dp))
-                    .padding(4.dp)
+                    .padding(horizontal = 20.dp, vertical = 10.dp)
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(com.hushroom.app.ui.theme.GlassSurfaceFill)
+                    .border(1.dp, com.hushroom.app.ui.theme.GlassBorderStroke, RoundedCornerShape(24.dp))
+                    .padding(5.dp)
             ) {
                 // Received Tab
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (selectedTab == 0) SurfaceContainerHigh else Color.Transparent)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(if (selectedTab == 0) PrimaryElectricPurple.copy(alpha = 0.15f) else Color.Transparent)
                         .border(
                             1.dp,
-                            if (selectedTab == 0) PrimaryElectricPurple.copy(alpha = 0.5f) else Color.Transparent,
-                            RoundedCornerShape(8.dp)
+                            if (selectedTab == 0) com.hushroom.app.ui.theme.GlassBorderStroke else Color.Transparent,
+                            RoundedCornerShape(20.dp)
                         )
                         .clickable { selectedTab = 0 }
                         .padding(vertical = 10.dp),
@@ -217,8 +216,8 @@ fun FriendRequestsScreen(
                         Text(
                             text = "Received",
                             style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = if (selectedTab == 0) FontWeight.Bold else FontWeight.Medium,
-                            color = if (selectedTab == 0) OnSurface else OnSurfaceVariant
+                            fontWeight = if (selectedTab == 0) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (selectedTab == 0) PrimaryElectricPurple else OnSurfaceVariant
                         )
                         if (receivedRequests.isNotEmpty()) {
                             Spacer(modifier = Modifier.width(6.dp))
@@ -226,7 +225,7 @@ fun FriendRequestsScreen(
                                 modifier = Modifier
                                     .clip(CircleShape)
                                     .background(PrimaryElectricPurple)
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    .padding(horizontal = 8.dp, vertical = 2.dp)
                             ) {
                                 Text(
                                     text = "${receivedRequests.size}",
@@ -243,12 +242,12 @@ fun FriendRequestsScreen(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (selectedTab == 1) SurfaceContainerHigh else Color.Transparent)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(if (selectedTab == 1) PrimaryElectricPurple.copy(alpha = 0.15f) else Color.Transparent)
                         .border(
                             1.dp,
-                            if (selectedTab == 1) PrimaryElectricPurple.copy(alpha = 0.5f) else Color.Transparent,
-                            RoundedCornerShape(8.dp)
+                            if (selectedTab == 1) com.hushroom.app.ui.theme.GlassBorderStroke else Color.Transparent,
+                            RoundedCornerShape(20.dp)
                         )
                         .clickable { selectedTab = 1 }
                         .padding(vertical = 10.dp),
@@ -258,22 +257,22 @@ fun FriendRequestsScreen(
                         Text(
                             text = "Sent",
                             style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = if (selectedTab == 1) FontWeight.Bold else FontWeight.Medium,
-                            color = if (selectedTab == 1) OnSurface else OnSurfaceVariant
+                            fontWeight = if (selectedTab == 1) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (selectedTab == 1) PrimaryElectricPurple else OnSurfaceVariant
                         )
                         if (sentRequests.isNotEmpty()) {
                             Spacer(modifier = Modifier.width(6.dp))
                             Box(
                                 modifier = Modifier
                                     .clip(CircleShape)
-                                    .background(SecondaryCyan)
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    .background(PrimaryElectricPurple.copy(alpha = 0.6f))
+                                    .padding(horizontal = 8.dp, vertical = 2.dp)
                             ) {
                                 Text(
                                     text = "${sentRequests.size}",
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color.Black
+                                    color = Color.White
                                 )
                             }
                         }
@@ -302,8 +301,8 @@ fun FriendRequestsScreen(
                             Icon(
                                 if (selectedTab == 0) Icons.Default.PersonAdd else Icons.AutoMirrored.Filled.Send,
                                 contentDescription = null,
-                                tint = OnSurfaceVariant.copy(alpha = 0.5f),
-                                modifier = Modifier.size(48.dp)
+                                tint = OnSurfaceVariant.copy(alpha = 0.4f),
+                                modifier = Modifier.size(44.dp)
                             )
                             Spacer(modifier = Modifier.height(12.dp))
                             Text(
@@ -315,8 +314,8 @@ fun FriendRequestsScreen(
                     }
                 } else {
                     LazyColumn(
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         items(currentList, key = { it.request_id }) { req ->
                             val isProcessing = actioningIds.contains(req.request_id)
@@ -326,18 +325,18 @@ fun FriendRequestsScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(SurfaceContainer)
-                                    .border(1.dp, OutlineColor, RoundedCornerShape(14.dp))
-                                    .padding(12.dp),
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(com.hushroom.app.ui.theme.GlassSurfaceFill)
+                                    .border(1.dp, com.hushroom.app.ui.theme.GlassBorderStroke, RoundedCornerShape(18.dp))
+                                    .padding(14.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(44.dp)
+                                        .size(46.dp)
                                         .clip(CircleShape)
-                                        .background(SurfaceContainerHigh)
-                                        .border(1.dp, PrimaryElectricPurple.copy(alpha = 0.5f), CircleShape),
+                                        .background(PrimaryElectricPurple.copy(alpha = 0.12f))
+                                        .border(1.dp, com.hushroom.app.ui.theme.GlassBorderStroke, CircleShape),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
@@ -348,20 +347,20 @@ fun FriendRequestsScreen(
                                     )
                                 }
 
-                                Spacer(modifier = Modifier.width(12.dp))
+                                Spacer(modifier = Modifier.width(14.dp))
 
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = name,
                                         style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Bold,
+                                        fontWeight = FontWeight.SemiBold,
                                         color = OnSurface
                                     )
                                     if (handle.isNotEmpty()) {
                                         Text(
                                             text = handle,
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = SecondaryCyan
+                                            color = OnSurfaceVariant
                                         )
                                     }
                                 }
@@ -374,25 +373,26 @@ fun FriendRequestsScreen(
                                     )
                                 } else if (selectedTab == 0) {
                                     // Received Request Actions: Accept / Reject
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Button(
                                             onClick = { handleAction(req.request_id, "accept") },
-                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                            shape = RoundedCornerShape(8.dp),
+                                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                                            shape = RoundedCornerShape(14.dp),
                                             colors = ButtonDefaults.buttonColors(
                                                 containerColor = PrimaryElectricPurple,
-                                                contentColor = SurfaceBackground
+                                                contentColor = Color.White
                                             )
                                         ) {
                                             Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
                                             Spacer(modifier = Modifier.width(4.dp))
-                                            Text("Accept", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                            Text("Accept", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                         }
 
                                         OutlinedButton(
                                             onClick = { handleAction(req.request_id, "reject") },
                                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                            shape = RoundedCornerShape(8.dp),
+                                            shape = RoundedCornerShape(14.dp),
+                                            border = androidx.compose.foundation.BorderStroke(1.dp, ErrorNeon.copy(alpha = 0.4f)),
                                             colors = ButtonDefaults.outlinedButtonColors(
                                                 contentColor = ErrorNeon
                                             )
@@ -404,8 +404,9 @@ fun FriendRequestsScreen(
                                     // Sent Request Action: Cancel Request
                                     OutlinedButton(
                                         onClick = { handleCancelSent(req) },
-                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                        shape = RoundedCornerShape(8.dp),
+                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                                        shape = RoundedCornerShape(14.dp),
+                                        border = androidx.compose.foundation.BorderStroke(1.dp, ErrorNeon.copy(alpha = 0.4f)),
                                         colors = ButtonDefaults.outlinedButtonColors(
                                             contentColor = ErrorNeon
                                         )

@@ -204,12 +204,12 @@ fun LoginScreen(
             Box(
                 modifier = Modifier
                     .offset(x = 120.dp, y = (-60).dp)
-                    .size(260.dp)
+                    .size(280.dp)
                     .clip(CircleShape)
                     .background(
                         Brush.radialGradient(
                             colors = listOf(
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
                                 Color.Transparent
                             )
                         )
@@ -219,12 +219,12 @@ fun LoginScreen(
             Box(
                 modifier = Modifier
                     .offset(x = (-80).dp, y = 480.dp)
-                    .size(280.dp)
+                    .size(300.dp)
                     .clip(CircleShape)
                     .background(
                         Brush.radialGradient(
                             colors = listOf(
-                                MaterialTheme.colorScheme.secondary.copy(alpha = 0.06f),
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f),
                                 Color.Transparent
                             )
                         )
@@ -362,13 +362,13 @@ fun LoginScreen(
                                     ),
                                     colors = OutlinedTextFieldDefaults.colors(
                                         focusedContainerColor = MaterialTheme.colorScheme.surface,
-                                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                                        unfocusedContainerColor = com.hushroom.app.ui.theme.GlassSurfaceFill,
                                         focusedBorderColor = MaterialTheme.colorScheme.primary,
-                                        unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
+                                        unfocusedBorderColor = com.hushroom.app.ui.theme.GlassBorderStroke,
                                         focusedTextColor = MaterialTheme.colorScheme.onSurface,
                                         unfocusedTextColor = MaterialTheme.colorScheme.onSurface
                                     ),
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = RoundedCornerShape(16.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             }
@@ -409,13 +409,13 @@ fun LoginScreen(
                                 ),
                                 colors = OutlinedTextFieldDefaults.colors(
                                     focusedContainerColor = MaterialTheme.colorScheme.surface,
-                                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                                    unfocusedContainerColor = com.hushroom.app.ui.theme.GlassSurfaceFill,
                                     focusedBorderColor = MaterialTheme.colorScheme.primary,
-                                    unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
+                                    unfocusedBorderColor = com.hushroom.app.ui.theme.GlassBorderStroke,
                                     focusedTextColor = MaterialTheme.colorScheme.onSurface,
                                     unfocusedTextColor = MaterialTheme.colorScheme.onSurface
                                 ),
-                                shape = RoundedCornerShape(14.dp),
+                                shape = RoundedCornerShape(16.dp),
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }

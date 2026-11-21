@@ -474,50 +474,62 @@ fun TopHeader(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 20.dp, vertical = 14.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Profile Icon
+            // Profile Icon with Glassy Purple Border
             Box(
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(42.dp)
                     .background(
                         MaterialTheme.colorScheme.primaryContainer,
                         CircleShape
                     )
+                    .border(1.5.dp, com.hushroom.app.ui.theme.GlassBorderStroke, CircleShape)
                     .clickable { onProfileClick() },
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Default.Person,
                     contentDescription = "Profile",
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(22.dp)
                 )
             }
 
-            // Styled App Name
+            // Styled App Name with Launch-ready typography
             Text(
                 text = "Hushroom",
                 style = TextStyle(
                     color = MaterialTheme.colorScheme.primary,
-                    fontSize = 24.sp,
+                    fontSize = 26.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = (-0.5).sp
+                    letterSpacing = (-0.6).sp
                 )
             )
         }
 
-        IconButton(onClick = onAddFriendsClick) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .background(
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
+                    CircleShape
+                )
+                .border(1.dp, com.hushroom.app.ui.theme.GlassBorderStroke, CircleShape)
+                .clickable { onAddFriendsClick() },
+            contentAlignment = Alignment.Center
+        ) {
             Icon(
                 Icons.Default.PersonAdd,
                 contentDescription = "Find Friends",
-                tint = MaterialTheme.colorScheme.primary
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp)
             )
         }
     }
@@ -532,7 +544,7 @@ fun SearchBox(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .padding(horizontal = 20.dp, vertical = 6.dp)
     ) {
         OutlinedTextField(
             value = query,
@@ -541,7 +553,7 @@ fun SearchBox(
             placeholder = {
                 Text(
                     "Search contacts or group chats...",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                     fontSize = 14.sp
                 )
             },
@@ -557,14 +569,14 @@ fun SearchBox(
             },
             singleLine = true,
             colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                focusedContainerColor = MaterialTheme.colorScheme.surface,
+                unfocusedContainerColor = com.hushroom.app.ui.theme.GlassSurfaceFill,
                 focusedBorderColor = MaterialTheme.colorScheme.primary,
-                unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
+                unfocusedBorderColor = com.hushroom.app.ui.theme.GlassBorderStroke,
                 focusedTextColor = MaterialTheme.colorScheme.onSurface,
                 unfocusedTextColor = MaterialTheme.colorScheme.onSurface
             ),
-            shape = RoundedCornerShape(14.dp)
+            shape = RoundedCornerShape(18.dp)
         )
     }
 }
@@ -578,12 +590,12 @@ fun SelectedContactsBar(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        shape = RoundedCornerShape(14.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f))
+            .padding(horizontal = 20.dp, vertical = 6.dp),
+        color = com.hushroom.app.ui.theme.GlassSurfaceFill,
+        shape = RoundedCornerShape(18.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, com.hushroom.app.ui.theme.GlassBorderStroke)
     ) {
-        Column(modifier = Modifier.padding(10.dp)) {
+        Column(modifier = Modifier.padding(12.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -596,7 +608,7 @@ fun SelectedContactsBar(
                     color = MaterialTheme.colorScheme.primary
                 )
                 Text(
-                    text = "Tap contact to add/remove",
+                    text = "Tap contact to remove",
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -613,17 +625,18 @@ fun SelectedContactsBar(
                 ) { _, contact ->
                     Row(
                         modifier = Modifier
-                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f), RoundedCornerShape(20.dp))
-                            .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f), RoundedCornerShape(20.dp))
-                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f), RoundedCornerShape(20.dp))
+                            .border(1.dp, com.hushroom.app.ui.theme.GlassBorderStroke, RoundedCornerShape(20.dp))
+                            .padding(horizontal = 12.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
                             text = contact.name,
                             fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
                             color = MaterialTheme.colorScheme.onSurface
                         )
-                        Spacer(modifier = Modifier.width(4.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
                         Icon(
                             imageVector = Icons.Default.Clear,
                             contentDescription = "Remove",
@@ -662,8 +675,8 @@ fun HomeChatItemCard(
 
     val infiniteTransition = rememberInfiniteTransition(label = "glow")
     val glowAlpha by infiniteTransition.animateFloat(
-        initialValue = 0.1f,
-        targetValue = 0.4f,
+        initialValue = 0.15f,
+        targetValue = 0.45f,
         animationSpec = infiniteRepeatable(
             animation = tween(1000),
             repeatMode = RepeatMode.Reverse
@@ -674,9 +687,9 @@ fun HomeChatItemCard(
     val containerColor = if (hasActiveMessage) {
         MaterialTheme.colorScheme.primaryContainer.copy(alpha = glowAlpha)
     } else if (isSelected) {
-        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
     } else {
-        MaterialTheme.colorScheme.surface
+        com.hushroom.app.ui.theme.GlassSurfaceFill
     }
 
     val borderColor = if (hasActiveMessage) {
@@ -684,7 +697,7 @@ fun HomeChatItemCard(
     } else if (isSelected) {
         MaterialTheme.colorScheme.primary
     } else {
-        MaterialTheme.colorScheme.outline.copy(alpha = 0.12f)
+        com.hushroom.app.ui.theme.GlassBorderStroke
     }
 
     Card(
@@ -693,7 +706,7 @@ fun HomeChatItemCard(
             .clickable { onItemClick() },
         colors = CardDefaults.cardColors(containerColor = containerColor),
         border = androidx.compose.foundation.BorderStroke(1.dp, borderColor),
-        shape = RoundedCornerShape(16.dp)
+        shape = RoundedCornerShape(18.dp)
     ) {
         Row(
             modifier = Modifier

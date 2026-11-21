@@ -101,18 +101,18 @@ fun FriendListScreen(
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            "FRIENDS",
-                            style = MaterialTheme.typography.titleMedium,
+                            "Friends",
+                            style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
-                            color = OnSurface,
-                            letterSpacing = 1.sp
+                            color = OnSurface
                         )
                         if (!isLoading && friends.isNotEmpty()) {
                             Spacer(modifier = Modifier.width(8.dp))
                             Box(
                                 modifier = Modifier
                                     .clip(CircleShape)
-                                    .background(PrimaryElectricPurple.copy(alpha = 0.2f))
+                                    .background(PrimaryElectricPurple.copy(alpha = 0.15f))
+                                    .border(1.dp, com.hushroom.app.ui.theme.GlassBorderStroke, CircleShape)
                                     .padding(horizontal = 8.dp, vertical = 2.dp)
                             ) {
                                 Text(
@@ -155,16 +155,16 @@ fun FriendListScreen(
                 .padding(innerPadding)
         ) {
             // Search box
-            Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Box(modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
-                    placeholder = { Text("Search friends...", color = OnSurfaceVariant) },
+                    placeholder = { Text("Search friends...", color = OnSurfaceVariant.copy(alpha = 0.7f)) },
                     leadingIcon = {
                         Icon(
                             Icons.Default.Search,
                             contentDescription = null,
-                            tint = OnSurfaceVariant
+                            tint = PrimaryElectricPurple
                         )
                     },
                     trailingIcon = {
@@ -180,12 +180,12 @@ fun FriendListScreen(
                     },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(18.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = PrimaryElectricPurple,
-                        unfocusedBorderColor = OutlineColor,
-                        focusedContainerColor = SurfaceContainer,
-                        unfocusedContainerColor = SurfaceContainer,
+                        unfocusedBorderColor = com.hushroom.app.ui.theme.GlassBorderStroke,
+                        focusedContainerColor = MaterialTheme.colorScheme.surface,
+                        unfocusedContainerColor = com.hushroom.app.ui.theme.GlassSurfaceFill,
                         focusedTextColor = OnSurface,
                         unfocusedTextColor = OnSurface
                     )
@@ -208,8 +208,8 @@ fun FriendListScreen(
                         Icon(
                             Icons.Default.Person,
                             contentDescription = null,
-                            tint = OnSurfaceVariant.copy(alpha = 0.5f),
-                            modifier = Modifier.size(48.dp)
+                            tint = OnSurfaceVariant.copy(alpha = 0.4f),
+                            modifier = Modifier.size(44.dp)
                         )
                         Spacer(modifier = Modifier.height(12.dp))
                         Text(
@@ -221,8 +221,8 @@ fun FriendListScreen(
                 }
             } else {
                 LazyColumn(
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     items(filteredFriends) { friend ->
                         FriendItemRow(
@@ -247,22 +247,22 @@ fun FriendItemRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(SurfaceContainer)
-            .border(1.dp, OutlineColor, RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(18.dp))
+            .background(com.hushroom.app.ui.theme.GlassSurfaceFill)
+            .border(1.dp, com.hushroom.app.ui.theme.GlassBorderStroke, RoundedCornerShape(18.dp))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
             ) { onClick() }
-            .padding(12.dp),
+            .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             modifier = Modifier
-                .size(44.dp)
+                .size(46.dp)
                 .clip(CircleShape)
-                .background(SurfaceContainerHigh)
-                .border(1.dp, PrimaryElectricPurple.copy(alpha = 0.5f), CircleShape),
+                .background(PrimaryElectricPurple.copy(alpha = 0.12f))
+                .border(1.dp, com.hushroom.app.ui.theme.GlassBorderStroke, CircleShape),
             contentAlignment = Alignment.Center
         ) {
             Text(
@@ -273,20 +273,20 @@ fun FriendItemRow(
             )
         }
 
-        Spacer(modifier = Modifier.width(12.dp))
+        Spacer(modifier = Modifier.width(14.dp))
 
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = displayName,
                 style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.SemiBold,
                 color = OnSurface
             )
             if (handle.isNotEmpty()) {
                 Text(
                     text = handle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = SecondaryCyan
+                    color = OnSurfaceVariant
                 )
             }
         }

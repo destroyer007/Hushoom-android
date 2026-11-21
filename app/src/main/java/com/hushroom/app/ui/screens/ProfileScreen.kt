@@ -665,13 +665,13 @@ fun ProfileScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(SurfaceContainer)
-                    .border(1.dp, OutlineColor, RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(com.hushroom.app.ui.theme.GlassSurfaceFill)
+                    .border(1.dp, com.hushroom.app.ui.theme.GlassBorderStroke, RoundedCornerShape(20.dp))
             ) {
                 AccountOptionRow(
                     icon = Icons.Default.Edit,
-                    iconBg = PrimaryElectricPurple.copy(alpha = 0.15f),
+                    iconBg = PrimaryElectricPurple.copy(alpha = 0.12f),
                     iconColor = PrimaryElectricPurple,
                     title = "Edit Profile",
                     onClick = onNavigateToEditProfile
@@ -679,8 +679,8 @@ fun ProfileScreen(
 
                 AccountOptionRow(
                     icon = Icons.Default.Timeline,
-                    iconBg = TertiaryNeonGreen.copy(alpha = 0.15f),
-                    iconColor = TertiaryNeonGreen,
+                    iconBg = Color(0xFF10B981).copy(alpha = 0.12f),
+                    iconColor = Color(0xFF10B981),
                     title = "Active Status",
                     showChevron = false,
                     rightContent = {
@@ -705,13 +705,13 @@ fun ProfileScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(SurfaceContainer)
-                    .border(1.dp, OutlineColor, RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(com.hushroom.app.ui.theme.GlassSurfaceFill)
+                    .border(1.dp, com.hushroom.app.ui.theme.GlassBorderStroke, RoundedCornerShape(20.dp))
             ) {
                 AccountOptionRow(
                     icon = Icons.Default.Group,
-                    iconBg = PrimaryElectricPurple.copy(alpha = 0.15f),
+                    iconBg = PrimaryElectricPurple.copy(alpha = 0.12f),
                     iconColor = PrimaryElectricPurple,
                     title = "Friends",
                     onClick = onNavigateToFriends
@@ -719,8 +719,8 @@ fun ProfileScreen(
 
                 AccountOptionRow(
                     icon = Icons.Default.PersonAdd,
-                    iconBg = SecondaryCyan.copy(alpha = 0.15f),
-                    iconColor = SecondaryCyan,
+                    iconBg = Color(0xFF8B5CF6).copy(alpha = 0.12f),
+                    iconColor = Color(0xFF8B5CF6),
                     title = "Friend Requests",
                     badgeText = if (pendingRequestCount > 0) "$pendingRequestCount new" else null,
                     onClick = onNavigateToFriendRequests
@@ -728,7 +728,7 @@ fun ProfileScreen(
 
                 AccountOptionRow(
                     icon = Icons.Default.Star,
-                    iconBg = Color(0xFFEC4899).copy(alpha = 0.15f),
+                    iconBg = Color(0xFFEC4899).copy(alpha = 0.12f),
                     iconColor = Color(0xFFEC4899),
                     title = "Close Friends",
                     onClick = onNavigateToCloseFriends
@@ -736,16 +736,16 @@ fun ProfileScreen(
 
                 AccountOptionRow(
                     icon = Icons.Default.PersonSearch,
-                    iconBg = TertiaryNeonGreen.copy(alpha = 0.15f),
-                    iconColor = TertiaryNeonGreen,
+                    iconBg = Color(0xFF10B981).copy(alpha = 0.12f),
+                    iconColor = Color(0xFF10B981),
                     title = "Add Friends",
                     onClick = onNavigateToAddFriends
                 )
 
                 AccountOptionRow(
                     icon = Icons.Default.Block,
-                    iconBg = ErrorNeon.copy(alpha = 0.15f),
-                    iconColor = ErrorNeon,
+                    iconBg = Color(0xFFEF4444).copy(alpha = 0.12f),
+                    iconColor = Color(0xFFEF4444),
                     title = "Blocked Users",
                     onClick = onNavigateToBlockedUsers
                 )
@@ -760,13 +760,13 @@ fun ProfileScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(SurfaceContainer)
-                    .border(1.dp, OutlineColor, RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(com.hushroom.app.ui.theme.GlassSurfaceFill)
+                    .border(1.dp, com.hushroom.app.ui.theme.GlassBorderStroke, RoundedCornerShape(20.dp))
             ) {
                 AccountOptionRow(
                     icon = Icons.Default.Shield,
-                    iconBg = PrimaryElectricPurple.copy(alpha = 0.15f),
+                    iconBg = PrimaryElectricPurple.copy(alpha = 0.12f),
                     iconColor = PrimaryElectricPurple,
                     title = "Privacy & Safety",
                     showChevron = false,
@@ -885,14 +885,14 @@ fun ProfileScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(SurfaceContainer)
-                    .border(1.dp, OutlineColor, RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(com.hushroom.app.ui.theme.GlassSurfaceFill)
+                    .border(1.dp, com.hushroom.app.ui.theme.GlassBorderStroke, RoundedCornerShape(20.dp))
             ) {
                 AccountOptionRow(
                     icon = Icons.Default.Lock,
-                    iconBg = SecondaryCyan.copy(alpha = 0.15f),
-                    iconColor = SecondaryCyan,
+                    iconBg = Color(0xFFF59E0B).copy(alpha = 0.12f),
+                    iconColor = Color(0xFFF59E0B),
                     title = "Account & Security",
                     showChevron = false,
                     rightContent = {
@@ -935,14 +935,14 @@ fun ProfileScreen(
 
                         AccountOptionRow(
                             icon = Icons.Default.Lock,
-                            iconBg = SurfaceContainerHigh,
+                            iconBg = PrimaryElectricPurple.copy(alpha = 0.12f),
                             iconColor = PrimaryElectricPurple,
                             title = "Change password",
                             onClick = { Toast.makeText(context, "A password reset link will be sent to your email", Toast.LENGTH_SHORT).show() }
                         )
                         AccountOptionRow(
                             icon = Icons.Default.Edit,
-                            iconBg = SurfaceContainerHigh,
+                            iconBg = PrimaryElectricPurple.copy(alpha = 0.12f),
                             iconColor = PrimaryElectricPurple,
                             title = "Change email",
                             onClick = { Toast.makeText(context, "Email change coming soon", Toast.LENGTH_SHORT).show() }
@@ -957,14 +957,14 @@ fun ProfileScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(SurfaceContainer)
-                    .border(1.dp, OutlineColor, RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(com.hushroom.app.ui.theme.GlassSurfaceFill)
+                    .border(1.dp, com.hushroom.app.ui.theme.GlassBorderStroke, RoundedCornerShape(20.dp))
             ) {
                 AccountOptionRow(
                     icon = Icons.Default.Notifications,
-                    iconBg = OnSurfaceVariant.copy(alpha = 0.1f),
-                    iconColor = OnSurfaceVariant,
+                    iconBg = Color(0xFF6B7280).copy(alpha = 0.12f),
+                    iconColor = Color(0xFF6B7280),
                     title = "Notifications",
                     subTitle = "coming soon"
                 )
@@ -977,13 +977,13 @@ fun ProfileScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(SurfaceContainer)
-                    .border(1.dp, OutlineColor, RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(com.hushroom.app.ui.theme.GlassSurfaceFill)
+                    .border(1.dp, com.hushroom.app.ui.theme.GlassBorderStroke, RoundedCornerShape(20.dp))
             ) {
                 AccountOptionRow(
                     icon = Icons.AutoMirrored.Filled.Help,
-                    iconBg = PrimaryElectricPurple.copy(alpha = 0.15f),
+                    iconBg = PrimaryElectricPurple.copy(alpha = 0.12f),
                     iconColor = PrimaryElectricPurple,
                     title = "Help & FAQ",
                     onClick = { openWebLink("https://hushroom.com/help") }
@@ -991,8 +991,8 @@ fun ProfileScreen(
 
                 AccountOptionRow(
                     icon = Icons.Default.ReportProblem,
-                    iconBg = Color(0xFFD97706).copy(alpha = 0.15f),
-                    iconColor = Color(0xFFD97706),
+                    iconBg = Color(0xFFF59E0B).copy(alpha = 0.12f),
+                    iconColor = Color(0xFFF59E0B),
                     title = "Report a Problem",
                     onClick = {
                         try {
@@ -1009,24 +1009,24 @@ fun ProfileScreen(
 
                 AccountOptionRow(
                     icon = Icons.Default.Share,
-                    iconBg = TertiaryNeonGreen.copy(alpha = 0.15f),
-                    iconColor = TertiaryNeonGreen,
+                    iconBg = Color(0xFF10B981).copy(alpha = 0.12f),
+                    iconColor = Color(0xFF10B981),
                     title = "Share Hushroom",
                     onClick = shareApp
                 )
 
                 AccountOptionRow(
                     icon = Icons.Default.Description,
-                    iconBg = OnSurfaceVariant.copy(alpha = 0.15f),
-                    iconColor = OnSurfaceVariant,
+                    iconBg = Color(0xFF6B7280).copy(alpha = 0.12f),
+                    iconColor = Color(0xFF6B7280),
                     title = "Terms of Service",
                     onClick = { openWebLink("https://hushroom.com/terms") }
                 )
 
                 AccountOptionRow(
                     icon = Icons.Default.Shield,
-                    iconBg = OnSurfaceVariant.copy(alpha = 0.15f),
-                    iconColor = OnSurfaceVariant,
+                    iconBg = Color(0xFF6B7280).copy(alpha = 0.12f),
+                    iconColor = Color(0xFF6B7280),
                     title = "Privacy Policy",
                     onClick = { openWebLink("https://hushroom.com/privacy") }
                 )
@@ -1039,34 +1039,34 @@ fun ProfileScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(SurfaceContainer)
-                    .border(1.dp, OutlineColor, RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(com.hushroom.app.ui.theme.GlassSurfaceFill)
+                    .border(1.dp, com.hushroom.app.ui.theme.GlassBorderStroke, RoundedCornerShape(20.dp))
             ) {
                 AccountOptionRow(
                     icon = Icons.Default.PauseCircle,
-                    iconBg = Color(0xFFD97706).copy(alpha = 0.15f),
-                    iconColor = Color(0xFFD97706),
+                    iconBg = Color(0xFFF59E0B).copy(alpha = 0.12f),
+                    iconColor = Color(0xFFF59E0B),
                     title = "Pause Account",
-                    textColor = Color(0xFFD97706),
+                    textColor = Color(0xFFF59E0B),
                     onClick = { showPauseDialog = true }
                 )
 
                 AccountOptionRow(
                     icon = Icons.Default.Delete,
-                    iconBg = ErrorNeon.copy(alpha = 0.15f),
-                    iconColor = ErrorNeon,
+                    iconBg = Color(0xFFEF4444).copy(alpha = 0.12f),
+                    iconColor = Color(0xFFEF4444),
                     title = "Delete Account",
-                    textColor = ErrorNeon,
+                    textColor = Color(0xFFEF4444),
                     onClick = { showDeleteDialog = true }
                 )
 
                 AccountOptionRow(
                     icon = Icons.AutoMirrored.Filled.ExitToApp,
-                    iconBg = ErrorNeon.copy(alpha = 0.15f),
-                    iconColor = ErrorNeon,
+                    iconBg = Color(0xFFEF4444).copy(alpha = 0.12f),
+                    iconColor = Color(0xFFEF4444),
                     title = "Log Out",
-                    textColor = ErrorNeon,
+                    textColor = Color(0xFFEF4444),
                     showChevron = false,
                     onClick = { showLogoutDialog = true }
                 )
@@ -1509,8 +1509,9 @@ fun AccountOptionRow(
             Box(
                 modifier = Modifier
                     .size(38.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(iconBg),
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(iconBg)
+                    .border(1.dp, com.hushroom.app.ui.theme.GlassBorderStroke, RoundedCornerShape(12.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(icon, contentDescription = title, tint = iconColor, modifier = Modifier.size(20.dp))
@@ -1521,8 +1522,8 @@ fun AccountOptionRow(
             Column {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
                     color = textColor
                 )
                 if (subTitle != null) {
@@ -1544,8 +1545,8 @@ fun AccountOptionRow(
                     Box(
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(PrimaryElectricPurple.copy(alpha = 0.2f))
-                            .border(1.dp, PrimaryElectricPurple.copy(alpha = 0.4f), CircleShape)
+                            .background(PrimaryElectricPurple.copy(alpha = 0.15f))
+                            .border(1.dp, com.hushroom.app.ui.theme.GlassBorderStroke, CircleShape)
                             .padding(horizontal = 8.dp, vertical = 2.dp)
                     ) {
                         Text(
@@ -1563,7 +1564,7 @@ fun AccountOptionRow(
                     Icon(
                         Icons.AutoMirrored.Filled.KeyboardArrowRight,
                         contentDescription = null,
-                        tint = OnSurfaceVariant,
+                        tint = OnSurfaceVariant.copy(alpha = 0.6f),
                         modifier = Modifier.size(18.dp)
                     )
                 }
