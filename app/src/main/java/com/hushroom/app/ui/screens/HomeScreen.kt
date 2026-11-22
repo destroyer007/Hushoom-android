@@ -222,6 +222,24 @@ fun HomeScreen(
         }
     }
 
+    // Refresh groups on real-time activation or incoming message
+    LaunchedEffect(Unit) {
+        scope.launch {
+            socketService.groupActivatedFlow.collect {
+                contacts = contactRepo.getContacts()
+                groupChats = contactRepo.getGroupChats()
+            }
+        }
+    }
+    LaunchedEffect(Unit) {
+        scope.launch {
+            socketService.rawIncomingMessageFlow.collect {
+                contacts = contactRepo.getContacts()
+                groupChats = contactRepo.getGroupChats()
+            }
+        }
+    }
+
     // Build unified home items (Friends 1-on-1 + Group Chats)
     val registeredContacts = remember(contacts) {
         contacts.filter { it.isRegistered }

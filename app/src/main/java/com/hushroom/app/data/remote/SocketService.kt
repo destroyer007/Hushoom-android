@@ -73,6 +73,9 @@ class SocketService(
     private val _rawIncomingMessageFlow = MutableSharedFlow<JSONObject>(extraBufferCapacity = 64)
     val rawIncomingMessageFlow: SharedFlow<JSONObject> = _rawIncomingMessageFlow.asSharedFlow()
 
+    private val _groupActivatedFlow = MutableSharedFlow<String>(extraBufferCapacity = 16)
+    val groupActivatedFlow: SharedFlow<String> = _groupActivatedFlow.asSharedFlow()
+
     private var currentGroupId: String? = null
     private val serviceScope = CoroutineScope(Dispatchers.Main + Job())
     private var tickerJob: Job? = null
@@ -168,6 +171,14 @@ class SocketService(
                                 } else msg
                             }
                         }
+                    }
+                }
+
+                on("GROUP_ACTIVATED") { args ->
+                    val raw = args.firstOrNull() as? JSONObject ?: return@on
+                    val groupId = raw.optString("groupId")
+                    if (groupId.isNotEmpty()) {
+                        _groupActivatedFlow.tryEmit(groupId)
                     }
                 }
 
