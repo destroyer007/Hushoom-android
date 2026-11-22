@@ -321,11 +321,11 @@ fun HomeScreen(
         } else if (selectedContacts.size > 1) {
             // Create group chat or open existing matching group
             scope.launch {
-                val groupTitle = selectedContacts.take(3).joinToString(", ") { it.name } +
+                val fallbackTitle = selectedContacts.take(3).joinToString(", ") { it.name } +
                         if (selectedContacts.size > 3) " +${selectedContacts.size - 3}" else ""
-                val momentId = contactRepo.resolveGroupMoment(selectedContacts.toList(), groupTitle)
+                val momentId = contactRepo.resolveGroupMoment(selectedContacts.toList(), customTitle = null)
                 val existingGroup = contactRepo.getGroupChats().find { it.id == momentId }
-                val titleToUse = existingGroup?.title ?: groupTitle
+                val titleToUse = existingGroup?.title ?: fallbackTitle
                 selectedContacts.clear()
                 onNavigateToChat(momentId, titleToUse, true)
             }
