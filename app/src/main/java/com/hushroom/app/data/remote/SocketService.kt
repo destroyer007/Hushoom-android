@@ -63,6 +63,16 @@ class SocketService(
     )
     val audioChunkFlow: SharedFlow<Pair<String, ByteArray>> = _audioChunkFlow.asSharedFlow()
 
+    // Message Receipt & Sync Flows
+    private val _receiptUpdateFlow = MutableSharedFlow<MessageReceiptUpdateData>(extraBufferCapacity = 64)
+    val receiptUpdateFlow: SharedFlow<MessageReceiptUpdateData> = _receiptUpdateFlow.asSharedFlow()
+
+    private val _serverAckFlow = MutableSharedFlow<ServerAckData>(extraBufferCapacity = 64)
+    val serverAckFlow: SharedFlow<ServerAckData> = _serverAckFlow.asSharedFlow()
+
+    private val _rawIncomingMessageFlow = MutableSharedFlow<JSONObject>(extraBufferCapacity = 64)
+    val rawIncomingMessageFlow: SharedFlow<JSONObject> = _rawIncomingMessageFlow.asSharedFlow()
+
     private var currentGroupId: String? = null
     private val serviceScope = CoroutineScope(Dispatchers.Main + Job())
     private var tickerJob: Job? = null
@@ -115,7 +125,50 @@ class SocketService(
 
                 on("NEW_MESSAGE") { args ->
                     val raw = args.firstOrNull() ?: return@on
+                    if (raw is JSONObject) {
+                        _rawIncomingMessageFlow.tryEmit(raw)
+                    }
                     handleNewMessage(raw)
+                }
+
+                on("MESSAGE_RECEIPT_UPDATE") { args ->
+                    val raw = args.firstOrNull() as? JSONObject ?: return@on
+                    val msgId = raw.optString("messageId")
+                    val userId = raw.optString("userId")
+                    val deliveredAt = if (raw.has("deliveredAt") && !raw.isNull("deliveredAt")) raw.optLong("deliveredAt") else null
+                    val readAt = if (raw.has("readAt") && !raw.isNull("readAt")) raw.optLong("readAt") else null
+                    val deliveredCount = raw.optInt("deliveredCount", 0)
+                    val readCount = raw.optInt("readCount", 0)
+                    val recipientCount = raw.optInt("recipientCount", 0)
+                    if (msgId.isNotEmpty()) {
+                        _receiptUpdateFlow.tryEmit(
+                            MessageReceiptUpdateData(
+                                messageId = msgId,
+                                userId = userId,
+                                deliveredAt = deliveredAt,
+                                readAt = readAt,
+                                deliveredCount = deliveredCount,
+                                readCount = readCount,
+                                recipientCount = recipientCount
+                            )
+                        )
+                        serviceScope.launch {
+                            val newStatus = when {
+                                readCount > 0 || readAt != null -> com.hushroom.app.data.local.entity.MessageStatus.READ
+                                deliveredCount > 0 || deliveredAt != null -> com.hushroom.app.data.local.entity.MessageStatus.DELIVERED
+                                else -> com.hushroom.app.data.local.entity.MessageStatus.SENT
+                            }
+                            _messages.value = _messages.value.map { msg ->
+                                if (msg.id == msgId) {
+                                    msg.copy(
+                                        status = newStatus,
+                                        deliveredCount = maxOf(msg.deliveredCount, deliveredCount),
+                                        readCount = maxOf(msg.readCount, readCount)
+                                    )
+                                } else msg
+                            }
+                        }
+                    }
                 }
 
                 on("MESSAGE_BLUR") { args ->
@@ -321,6 +374,82 @@ class SocketService(
         }
     }
 
+    fun sendMessageWithAck(
+        clientMessageId: String,
+        groupId: String,
+        content: String,
+        type: String = "TEXT",
+        isAnonymous: Boolean = false,
+        expireAt: String? = null,
+        onAck: (ServerAckData?, String?) -> Unit
+    ) {
+        if (socket?.connected() != true) {
+            onAck(null, "Socket disconnected")
+            return
+        }
+
+        val payload = JSONObject().apply {
+            put("clientMessageId", clientMessageId)
+            put("groupId", groupId)
+            put("content", content)
+            put("type", type)
+            put("isAnonymous", isAnonymous)
+            if (!expireAt.isNullOrEmpty()) put("expireAt", expireAt)
+        }
+
+        socket?.emit("SEND_MESSAGE", payload, io.socket.client.Ack { args ->
+            val response = args.firstOrNull() as? JSONObject
+            if (response != null) {
+                val serverMsgId = response.optString("serverMessageId", response.optString("id"))
+                val seqNo = response.optLong("seqNo", response.optLong("seq_no", 0L))
+                val status = response.optString("status", "SENT")
+                val ackData = ServerAckData(
+                    clientMessageId = clientMessageId,
+                    serverMessageId = serverMsgId,
+                    seqNo = seqNo,
+                    status = status
+                )
+                _serverAckFlow.tryEmit(ackData)
+                onAck(ackData, null)
+            } else {
+                onAck(null, "Invalid ACK response")
+            }
+        })
+    }
+
+    fun emitMessageDelivered(messageId: String) {
+        if (socket?.connected() == true && messageId.isNotEmpty()) {
+            val payload = JSONObject().apply {
+                put("messageId", messageId)
+            }
+            socket?.emit("MESSAGE_DELIVERED", payload)
+            Log.d(TAG, "MESSAGE_DELIVERED emitted for $messageId")
+        }
+    }
+
+    fun emitMessageRead(messageIds: List<String>) {
+        if (socket?.connected() == true && messageIds.isNotEmpty()) {
+            val payload = JSONObject().apply {
+                val array = JSONArray()
+                messageIds.forEach { array.put(it) }
+                put("messageIds", array)
+            }
+            socket?.emit("MESSAGE_READ", payload)
+            Log.d(TAG, "MESSAGE_READ emitted for ${messageIds.size} messages")
+        }
+    }
+
+    fun emitSyncConversation(groupId: String, afterSeqNo: Long) {
+        if (socket?.connected() == true && groupId.isNotEmpty()) {
+            val payload = JSONObject().apply {
+                put("groupId", groupId)
+                put("afterSeqNo", afterSeqNo)
+            }
+            socket?.emit("SYNC_CONVERSATION", payload)
+            Log.d(TAG, "SYNC_CONVERSATION emitted for $groupId after seq $afterSeqNo")
+        }
+    }
+
     fun markRead(seqNo: Long) {
         val groupId = currentGroupId ?: return
         if (socket?.connected() == true) {
@@ -354,6 +483,10 @@ class SocketService(
                 val item = jsonArray.getJSONObject(i)
                 val msg = parseServerMessage(item, currentUserId)
                 parsedList.add(msg)
+
+                if (!msg.isOwn && msg.id.isNotEmpty() && !msg.id.startsWith("msg_")) {
+                    emitMessageDelivered(msg.id)
+                }
             }
 
             serviceScope.launch {
@@ -379,6 +512,9 @@ class SocketService(
             }
             if (!msg.isOwn) {
                 msg.senderId?.let { sessionManager.saveLastMessagePreview(it, msg.content) }
+                if (msg.id.isNotEmpty() && !msg.id.startsWith("msg_")) {
+                    emitMessageDelivered(msg.id)
+                }
             }
 
             serviceScope.launch {
@@ -386,7 +522,17 @@ class SocketService(
                 val existing = _messages.value.toMutableList()
                 val idx = existing.indexOfFirst { it.id == msg.id || (it.isOwn && it.content == msg.content && it.id.startsWith("msg_")) }
                 if (idx >= 0) {
-                    existing[idx] = msg
+                    val old = existing[idx]
+                    val higherStatus = when {
+                        old.status == com.hushroom.app.data.local.entity.MessageStatus.READ || msg.status == com.hushroom.app.data.local.entity.MessageStatus.READ -> com.hushroom.app.data.local.entity.MessageStatus.READ
+                        old.status == com.hushroom.app.data.local.entity.MessageStatus.DELIVERED || msg.status == com.hushroom.app.data.local.entity.MessageStatus.DELIVERED -> com.hushroom.app.data.local.entity.MessageStatus.DELIVERED
+                        else -> msg.status
+                    }
+                    existing[idx] = msg.copy(
+                        status = higherStatus,
+                        deliveredCount = maxOf(old.deliveredCount, msg.deliveredCount),
+                        readCount = maxOf(old.readCount, msg.readCount)
+                    )
                 } else {
                     existing.add(msg)
                 }
@@ -506,6 +652,18 @@ class SocketService(
 
         val isBlurred = remaining <= 20
 
+        val statusStr = json.optString("status", "")
+        val deliveredCount = json.optInt("deliveredCount", json.optInt("delivered_count", 0))
+        val readCount = json.optInt("readCount", json.optInt("read_count", 0))
+
+        val status = when {
+            statusStr == "READ" || readCount > 0 -> com.hushroom.app.data.local.entity.MessageStatus.READ
+            statusStr == "DELIVERED" || deliveredCount > 0 -> com.hushroom.app.data.local.entity.MessageStatus.DELIVERED
+            statusStr == "FAILED" -> com.hushroom.app.data.local.entity.MessageStatus.FAILED
+            statusStr == "SENDING" || statusStr == "PENDING" -> com.hushroom.app.data.local.entity.MessageStatus.SENDING
+            else -> com.hushroom.app.data.local.entity.MessageStatus.SENT
+        }
+
         return ChatMessage(
             id = id,
             groupId = groupId,
@@ -521,7 +679,10 @@ class SocketService(
             type = type,
             seqNo = seqNo,
             remainingSeconds = remaining,
-            totalLifetimeSeconds = totalLifetime
+            totalLifetimeSeconds = totalLifetime,
+            status = status,
+            deliveredCount = deliveredCount,
+            readCount = readCount
         )
     }
 
@@ -669,4 +830,22 @@ data class CallEndedData(
     val callId: String,
     val userId: String
 )
+
+data class MessageReceiptUpdateData(
+    val messageId: String,
+    val userId: String,
+    val deliveredAt: Long?,
+    val readAt: Long?,
+    val deliveredCount: Int,
+    val readCount: Int,
+    val recipientCount: Int
+)
+
+data class ServerAckData(
+    val clientMessageId: String,
+    val serverMessageId: String,
+    val seqNo: Long,
+    val status: String
+)
+
 

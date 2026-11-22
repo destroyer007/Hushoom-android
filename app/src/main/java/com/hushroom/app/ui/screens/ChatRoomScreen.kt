@@ -35,6 +35,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Done
+import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Lock
@@ -79,6 +82,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hushroom.app.HushroomApp
+import com.hushroom.app.data.local.entity.MessageStatus
 import com.hushroom.app.data.model.ChatMessage
 import com.hushroom.app.ui.theme.ErrorNeon
 import com.hushroom.app.ui.theme.OnPrimary
@@ -136,10 +140,15 @@ fun ChatRoomScreen(
         }
     }
 
-    // Auto-scroll to latest message
-    LaunchedEffect(messages.size) {
+    // Auto-scroll to latest message & emit read receipts for incoming messages
+    LaunchedEffect(messages.size, messages) {
         if (messages.isNotEmpty()) {
             listState.animateScrollToItem(messages.size - 1)
+            val unreadMsgIds = messages.filter { !it.isOwn && it.id.isNotEmpty() && !it.id.startsWith("msg_") }.map { it.id }
+            if (unreadMsgIds.isNotEmpty()) {
+                socketService.emitMessageRead(unreadMsgIds)
+                socketService.markRead(messages.lastOrNull()?.seqNo ?: 0L)
+            }
         }
     }
 
@@ -384,6 +393,47 @@ fun MessageBubble(message: ChatMessage) {
                     fontSize = 15.sp,
                     lineHeight = 21.sp
                 )
+                if (isOwn) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(
+                        modifier = Modifier.align(Alignment.End),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val isRead = message.status == MessageStatus.READ || message.readCount > 0
+                        val isDelivered = message.status == MessageStatus.DELIVERED || message.deliveredCount > 0
+                        val isSent = message.status == MessageStatus.SENT || isDelivered || isRead
+
+                        val icon = when {
+                            isRead || isDelivered -> Icons.Default.DoneAll // Double tick for Delivered or Read
+                            isSent -> Icons.Default.Done                   // Single tick for Sent
+                            message.status == MessageStatus.FAILED -> Icons.Default.Error
+                            else -> Icons.Default.Timer                    // Sending / Pending
+                        }
+
+                        val tint = when {
+                            isRead -> Color(0xFF34B7F1) // Bright blue double tick for Read
+                            isDelivered -> MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.8f) // Grey double tick for Delivered
+                            isSent -> MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.65f) // Grey single tick for Sent
+                            message.status == MessageStatus.FAILED -> MaterialTheme.colorScheme.error
+                            else -> MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.5f)
+                        }
+
+                        val description = when {
+                            isRead -> "Read"
+                            isDelivered -> "Delivered"
+                            isSent -> "Sent"
+                            message.status == MessageStatus.FAILED -> "Failed"
+                            else -> "Sending"
+                        }
+
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = description,
+                            tint = tint,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                }
             }
         }
     }

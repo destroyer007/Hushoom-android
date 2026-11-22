@@ -1,5 +1,7 @@
 package com.hushroom.app.data.model
 
+import com.hushroom.app.data.local.entity.MessageStatus
+
 data class MessageSender(
     val type: String = "user", // "user" or "anonymous"
     val id: String? = null,
@@ -35,5 +37,8 @@ data class ChatMessage(
     val type: String = "TEXT",
     val seqNo: Long = 0,
     val remainingSeconds: Int = 50,
-    val totalLifetimeSeconds: Int = 50
+    val totalLifetimeSeconds: Int = 50,
+    val status: MessageStatus = MessageStatus.SENT,
+    val deliveredCount: Int = 0,
+    val readCount: Int = 0
 )
