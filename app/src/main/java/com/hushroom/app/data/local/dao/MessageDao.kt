@@ -49,8 +49,8 @@ interface MessageDao {
             read_count = MAX(read_count, :readCount),
             recipient_count = MAX(recipient_count, :recipientCount),
             status = CASE 
-                WHEN :readCount > 0 THEN 'READ'
-                WHEN :deliveredCount > 0 AND status != 'READ' THEN 'DELIVERED'
+                WHEN (MAX(recipient_count, :recipientCount) > 0 AND MAX(read_count, :readCount) >= MAX(recipient_count, :recipientCount)) OR (MAX(recipient_count, :recipientCount) == 0 AND MAX(read_count, :readCount) > 0) THEN 'READ'
+                WHEN ((MAX(recipient_count, :recipientCount) > 0 AND MAX(delivered_count, :deliveredCount) >= MAX(recipient_count, :recipientCount)) OR (MAX(recipient_count, :recipientCount) == 0 AND MAX(delivered_count, :deliveredCount) > 0)) AND status != 'READ' THEN 'DELIVERED'
                 ELSE status 
             END
         WHERE client_message_id = :clientMessageId OR server_message_id = :serverMessageId

@@ -137,42 +137,19 @@ class SocketService(
 
                 on("MESSAGE_RECEIPT_UPDATE") { args ->
                     val raw = args.firstOrNull() as? JSONObject ?: return@on
-                    val msgId = raw.optString("messageId")
-                    val userId = raw.optString("userId")
-                    val deliveredAt = if (raw.has("deliveredAt") && !raw.isNull("deliveredAt")) raw.optLong("deliveredAt") else null
-                    val readAt = if (raw.has("readAt") && !raw.isNull("readAt")) raw.optLong("readAt") else null
-                    val deliveredCount = raw.optInt("deliveredCount", 0)
-                    val readCount = raw.optInt("readCount", 0)
-                    val recipientCount = raw.optInt("recipientCount", 0)
-                    if (msgId.isNotEmpty()) {
-                        _receiptUpdateFlow.tryEmit(
-                            MessageReceiptUpdateData(
-                                messageId = msgId,
-                                userId = userId,
-                                deliveredAt = deliveredAt,
-                                readAt = readAt,
-                                deliveredCount = deliveredCount,
-                                readCount = readCount,
-                                recipientCount = recipientCount
-                            )
-                        )
-                        serviceScope.launch {
-                            val newStatus = when {
-                                readCount > 0 || readAt != null -> com.hushroom.app.data.local.entity.MessageStatus.READ
-                                deliveredCount > 0 || deliveredAt != null -> com.hushroom.app.data.local.entity.MessageStatus.DELIVERED
-                                else -> com.hushroom.app.data.local.entity.MessageStatus.SENT
-                            }
-                            _messages.value = _messages.value.map { msg ->
-                                if (msg.id == msgId) {
-                                    msg.copy(
-                                        status = newStatus,
-                                        deliveredCount = maxOf(msg.deliveredCount, deliveredCount),
-                                        readCount = maxOf(msg.readCount, readCount)
-                                    )
-                                } else msg
-                            }
-                        }
-                    }
+                    handleReceiptUpdate(raw)
+                }
+                on("MESSAGE_READ") { args ->
+                    val raw = args.firstOrNull() as? JSONObject ?: return@on
+                    handleReceiptUpdate(raw)
+                }
+                on("MESSAGE_DELIVERED") { args ->
+                    val raw = args.firstOrNull() as? JSONObject ?: return@on
+                    handleReceiptUpdate(raw)
+                }
+                on("RECEIPT_UPDATE") { args ->
+                    val raw = args.firstOrNull() as? JSONObject ?: return@on
+                    handleReceiptUpdate(raw)
                 }
 
                 on("GROUP_ACTIVATED") { args ->
@@ -569,7 +546,8 @@ class SocketService(
                         existing[idx] = msg.copy(
                             status = higherStatus,
                             deliveredCount = maxOf(old.deliveredCount, msg.deliveredCount),
-                            readCount = maxOf(old.readCount, msg.readCount)
+                            readCount = maxOf(old.readCount, msg.readCount),
+                            recipientCount = maxOf(old.recipientCount, msg.recipientCount)
                         )
                     } else {
                         existing.add(msg)
@@ -579,6 +557,66 @@ class SocketService(
             }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to parse NEW_MESSAGE", e)
+        }
+    }
+
+    private fun handleReceiptUpdate(raw: JSONObject) {
+        val msgId = raw.optString("messageId", raw.optString("message_id", raw.optString("id", "")))
+        val clientMsgId = raw.optString("clientMessageId", raw.optString("client_message_id", ""))
+        val targetId = if (msgId.isNotEmpty()) msgId else clientMsgId
+
+        val userId = raw.optString("userId", raw.optString("user_id", ""))
+        val deliveredAt = if (raw.has("deliveredAt") && !raw.isNull("deliveredAt")) raw.optLong("deliveredAt")
+        else if (raw.has("delivered_at") && !raw.isNull("delivered_at")) raw.optLong("delivered_at") else null
+        val readAt = if (raw.has("readAt") && !raw.isNull("readAt")) raw.optLong("readAt")
+        else if (raw.has("read_at") && !raw.isNull("read_at")) raw.optLong("read_at") else null
+
+        val deliveredCount = raw.optInt("deliveredCount", raw.optInt("delivered_count", 0))
+        val readCount = raw.optInt("readCount", raw.optInt("read_count", 0))
+        val recipientCount = raw.optInt("recipientCount", raw.optInt("recipient_count", 0))
+        val statusStr = raw.optString("status", "")
+
+        if (targetId.isNotEmpty()) {
+            _receiptUpdateFlow.tryEmit(
+                MessageReceiptUpdateData(
+                    messageId = targetId,
+                    userId = userId,
+                    deliveredAt = deliveredAt,
+                    readAt = readAt,
+                    deliveredCount = deliveredCount,
+                    readCount = readCount,
+                    recipientCount = recipientCount
+                )
+            )
+            serviceScope.launch {
+                _messages.value = _messages.value.map { msg ->
+                    val matches = msg.id == targetId ||
+                            (clientMsgId.isNotEmpty() && msg.id == clientMsgId) ||
+                            (msg.isOwn && msg.id.startsWith("msg_") && (targetId.isNotEmpty() || clientMsgId.isNotEmpty()))
+
+                    if (matches) {
+                        val updatedDelivered = maxOf(msg.deliveredCount, deliveredCount)
+                        val updatedRead = maxOf(msg.readCount, readCount)
+                        val updatedRecipient = maxOf(msg.recipientCount, recipientCount)
+                        val calculatedStatus = when {
+                            msg.status == com.hushroom.app.data.local.entity.MessageStatus.READ -> com.hushroom.app.data.local.entity.MessageStatus.READ
+                            statusStr == "READ" -> com.hushroom.app.data.local.entity.MessageStatus.READ
+                            (updatedRecipient > 0 && updatedRead >= updatedRecipient) || (updatedRecipient == 0 && (updatedRead > 0 || readAt != null)) -> com.hushroom.app.data.local.entity.MessageStatus.READ
+                            msg.status == com.hushroom.app.data.local.entity.MessageStatus.DELIVERED -> if ((updatedRecipient > 0 && updatedRead >= updatedRecipient) || (updatedRecipient == 0 && updatedRead > 0)) com.hushroom.app.data.local.entity.MessageStatus.READ else com.hushroom.app.data.local.entity.MessageStatus.DELIVERED
+                            statusStr == "DELIVERED" -> com.hushroom.app.data.local.entity.MessageStatus.DELIVERED
+                            (updatedRecipient > 0 && updatedDelivered >= updatedRecipient) || (updatedRecipient == 0 && (updatedDelivered > 0 || deliveredAt != null)) -> com.hushroom.app.data.local.entity.MessageStatus.DELIVERED
+                            else -> msg.status
+                        }
+                        msg.copy(
+                            id = if (msg.id.startsWith("msg_") && targetId.isNotEmpty()) targetId else msg.id,
+                            status = calculatedStatus,
+                            deliveredCount = updatedDelivered,
+                            readCount = updatedRead,
+                            recipientCount = updatedRecipient
+                        )
+                    } else msg
+                }
+            }
         }
     }
 
@@ -694,10 +732,11 @@ class SocketService(
         val statusStr = json.optString("status", "")
         val deliveredCount = json.optInt("deliveredCount", json.optInt("delivered_count", 0))
         val readCount = json.optInt("readCount", json.optInt("read_count", 0))
+        val recipientCount = json.optInt("recipientCount", json.optInt("recipient_count", 0))
 
         val status = when {
-            statusStr == "READ" || readCount > 0 -> com.hushroom.app.data.local.entity.MessageStatus.READ
-            statusStr == "DELIVERED" || deliveredCount > 0 -> com.hushroom.app.data.local.entity.MessageStatus.DELIVERED
+            statusStr == "READ" || (recipientCount > 0 && readCount >= recipientCount) || (recipientCount == 0 && readCount > 0) -> com.hushroom.app.data.local.entity.MessageStatus.READ
+            statusStr == "DELIVERED" || (recipientCount > 0 && deliveredCount >= recipientCount) || (recipientCount == 0 && deliveredCount > 0) -> com.hushroom.app.data.local.entity.MessageStatus.DELIVERED
             statusStr == "FAILED" -> com.hushroom.app.data.local.entity.MessageStatus.FAILED
             statusStr == "SENDING" || statusStr == "PENDING" -> com.hushroom.app.data.local.entity.MessageStatus.SENDING
             else -> com.hushroom.app.data.local.entity.MessageStatus.SENT
@@ -721,7 +760,8 @@ class SocketService(
             totalLifetimeSeconds = totalLifetime,
             status = status,
             deliveredCount = deliveredCount,
-            readCount = readCount
+            readCount = readCount,
+            recipientCount = recipientCount
         )
     }
 

@@ -40,5 +40,6 @@ data class ChatMessage(
     val totalLifetimeSeconds: Int = 50,
     val status: MessageStatus = MessageStatus.SENT,
     val deliveredCount: Int = 0,
-    val readCount: Int = 0
+    val readCount: Int = 0,
+    val recipientCount: Int = 0
 )

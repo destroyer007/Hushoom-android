@@ -399,9 +399,13 @@ fun MessageBubble(message: ChatMessage) {
                         modifier = Modifier.align(Alignment.End),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        val isRead = message.status == MessageStatus.READ || message.readCount > 0
-                        val isDelivered = message.status == MessageStatus.DELIVERED || message.deliveredCount > 0
-                        val isSent = message.status == MessageStatus.SENT || isDelivered || isRead
+                        val isRead = message.status == MessageStatus.READ || 
+                            (message.recipientCount > 0 && message.readCount >= message.recipientCount) ||
+                            (message.recipientCount == 0 && message.readCount > 0)
+                        val isDelivered = message.status == MessageStatus.DELIVERED || 
+                            message.deliveredCount > 0 ||
+                            isRead
+                        val isSent = message.status == MessageStatus.SENT || isDelivered
 
                         val icon = when {
                             isRead || isDelivered -> Icons.Default.DoneAll // Double tick for Delivered or Read
