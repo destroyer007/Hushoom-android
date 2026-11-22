@@ -276,7 +276,8 @@ class ContactRepository(
             return@withContext existingGroup.id
         }
 
-        val title = customTitle ?: (contacts.take(3).joinToString(", ") { it.name } +
+        val requestTitle = customTitle?.takeIf { it.isNotBlank() }
+        val displayTitle = requestTitle ?: (contacts.take(3).joinToString(", ") { it.name } +
                 if (contacts.size > 3) " +${contacts.size - 3}" else "")
 
         var momentId = "group_${UUID.randomUUID()}"
@@ -285,7 +286,7 @@ class ContactRepository(
             val res = apiService.createMoment(
                 CreateMomentRequest(
                     members = allMembers,
-                    name = title
+                    name = requestTitle
                 )
             )
             if (res.isSuccessful && res.body()?.moment?.id != null) {
@@ -302,7 +303,7 @@ class ContactRepository(
 
         val groupChat = GroupChat(
             id = momentId,
-            title = title,
+            title = displayTitle,
             memberNames = contacts.map { it.name },
             memberIds = allMembers,
             lastInteractionTime = System.currentTimeMillis()
