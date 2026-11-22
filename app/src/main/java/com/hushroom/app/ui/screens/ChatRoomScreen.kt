@@ -300,13 +300,17 @@ fun ChatRoomScreen(
                     itemsIndexed(
                         items = messages,
                         key = { index, message -> "${message.id}_$index" }
-                    ) { _, message ->
+                    ) { index, message ->
+                        val showSenderName = isGroup && shouldShowSenderName(messages, index)
                         AnimatedVisibility(
                             visible = !message.isDeleted,
                             enter = fadeIn(),
                             exit = fadeOut() + shrinkVertically()
                         ) {
-                            MessageBubble(message = message)
+                            MessageBubble(
+                                message = message,
+                                showSenderName = showSenderName
+                            )
                         }
                     }
                 }
@@ -315,8 +319,30 @@ fun ChatRoomScreen(
     }
 }
 
+private fun shouldShowSenderName(messages: List<ChatMessage>, index: Int): Boolean {
+    val message = messages.getOrNull(index) ?: return false
+    if (message.isOwn) return false
+
+    for (i in index - 1 downTo 0) {
+        val prev = messages[i]
+        if (!prev.isDeleted) {
+            if (prev.isOwn) return true
+            val isSameSender = if (message.senderId != null && prev.senderId != null) {
+                message.senderId == prev.senderId
+            } else {
+                message.senderName == prev.senderName && message.isAnonymous == prev.isAnonymous
+            }
+            return !isSameSender
+        }
+    }
+    return true
+}
+
 @Composable
-fun MessageBubble(message: ChatMessage) {
+fun MessageBubble(
+    message: ChatMessage,
+    showSenderName: Boolean = false
+) {
     val isOwn = message.isOwn
 
     val infiniteTransition = rememberInfiniteTransition(label = "pulse")
@@ -343,8 +369,8 @@ fun MessageBubble(message: ChatMessage) {
             .graphicsLayer { alpha = fadeProgress },
         horizontalAlignment = if (isOwn) Alignment.End else Alignment.Start
     ) {
-        // Sender Name if received message
-        if (!isOwn) {
+        // Sender Name if received message in group chat
+        if (!isOwn && showSenderName) {
             Text(
                 text = if (message.isAnonymous) "Someone" else message.senderName,
                 fontSize = 11.sp,

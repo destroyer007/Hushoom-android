@@ -205,6 +205,14 @@ data class ConversationCursorEntity(
 3. **Backend**: Fetch missing messages where `seq_no > afterSeqNo`.
 4. **Client**: Insert returned messages and sequence tombstones into Room DB -> Advance `lastSyncedSequence`.
 
+### 5.5 UI Rendering & Sender Name Display Rules
+- **1-1 Conversations (`isGroup = false`)**: Sender names are omitted above message bubbles for both sent and received messages.
+- **Group Conversations (`isGroup = true`)**:
+  - **First Message in Block**: Sender names are rendered above the message bubble for the first message in a consecutive block from a recipient.
+  - **Consecutive Message Grouping**: Subsequent consecutive messages from the same sender omit the sender name header.
+  - **Sender Switch / Own Messages**: When the sender changes or following an own message ("Me"), the next received message begins a new sequence block and displays the sender name.
+  - **Deleted / Ephemeral Message Awareness**: Non-visible / deleted messages (`isDeleted = true`) are skipped during calculation so that the top visible message in a sequence correctly displays the sender name header.
+
 ---
 
 ## 6. Socket.IO Event Contracts
