@@ -232,7 +232,8 @@ fun BlockedUsersScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(filtered, key = { it.userId }) { item ->
+                    val uniqueBlocked = filtered.distinctBy { it.userId }
+                    items(uniqueBlocked, key = { "blocked_${it.userId}" }) { item ->
                         val isUnblocking = unblockingIds.contains(item.userId)
                         val name = item.name ?: item.username ?: "User"
                         val handle = item.username?.let { "@$it" } ?: ""

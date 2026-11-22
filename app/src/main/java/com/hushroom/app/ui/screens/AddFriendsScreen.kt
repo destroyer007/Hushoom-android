@@ -606,7 +606,8 @@ fun AddFriendsScreen(
                             }
                         }
                     } else {
-                        items(pendingRequests, key = { "pending_${it.request_id}" }) { req ->
+                        val uniquePending = pendingRequests.distinctBy { it.request_id }
+                        items(uniquePending, key = { "pending_${it.request_id}" }) { req ->
                             val isActioning = actioningIds.contains(req.request_id)
                             PendingRequestRow(
                                 request = req,
@@ -726,8 +727,9 @@ fun AddFriendsScreen(
                             }
                         }
                     } else {
+                        val uniqueUnregistered = unregisteredContacts.distinctBy { it.id }
                         items(
-                            unregisteredContacts,
+                            items = uniqueUnregistered,
                             key = { "invite_${it.id}" }
                         ) { contact ->
                             InviteContactRow(

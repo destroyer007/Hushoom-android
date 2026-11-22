@@ -1,23 +1,25 @@
 package com.hushroom.app.utils
 
 import android.content.Context
-import android.media.AudioFormat
 import android.media.AudioManager
-import android.media.AudioRecord
-import android.media.AudioTrack
-import android.media.MediaRecorder
 import android.media.Ringtone
 import android.media.RingtoneManager
 import android.media.ToneGenerator
-import android.media.audiofx.AcousticEchoCanceler
-import android.media.audiofx.AutomaticGainControl
-import android.os.Build
 import android.util.Log
 import com.hushroom.app.data.local.SessionManager
+import com.hushroom.app.data.model.AudioRoute
 import com.hushroom.app.data.model.CallParticipant
 import com.hushroom.app.data.model.CallSession
 import com.hushroom.app.data.model.CallStatus
+import com.hushroom.app.data.model.CallTokenRequest
+import com.hushroom.app.data.model.ParticipantStatus
+import com.hushroom.app.data.remote.HushroomApiService
 import com.hushroom.app.data.remote.SocketService
+import com.hushroom.app.service.CallForegroundService
+import io.livekit.android.LiveKit
+import io.livekit.android.room.Room
+import io.livekit.android.events.RoomEvent
+import io.livekit.android.events.collect
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -32,64 +34,127 @@ import java.util.UUID
 class AudioCallManager(
     private val context: Context,
     private val socketService: SocketService,
+    private val apiService: HushroomApiService,
     private val sessionManager: SessionManager
 ) {
     private val TAG = "AudioCallManager"
-    private val scope = CoroutineScope(Dispatchers.Default + Job())
+    private val scope = CoroutineScope(Dispatchers.Main + Job())
 
     private val _callSession = MutableStateFlow<CallSession?>(null)
     val callSession: StateFlow<CallSession?> = _callSession.asStateFlow()
 
-    private var audioRecord: AudioRecord? = null
-    private var audioTrack: AudioTrack? = null
-    private var recordJob: Job? = null
+    private var livekitRoom: Room? = null
     private var timerJob: Job? = null
-    private var audioManager: AudioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private val audioRouteManager = AudioRouteManager(context)
 
-    private val sampleRate = 16000
-    private val channelConfigIn = AudioFormat.CHANNEL_IN_MONO
-    private val channelConfigOut = AudioFormat.CHANNEL_OUT_MONO
-    private val audioFormat = AudioFormat.ENCODING_PCM_16BIT
+    private var outgoingToneGenerator: ToneGenerator? = null
+    private var incomingRingtone: Ringtone? = null
+    private var ringtoneJob: Job? = null
+
+    private val participantDisconnectJobs = mutableMapOf<String, Job>()
+    private var roomDisconnectJob: Job? = null
 
     init {
         listenToSignaling()
     }
 
-    private var outgoingToneGenerator: ToneGenerator? = null
-    private var incomingRingtone: Ringtone? = null
-
     private fun startOutgoingRingTone() {
-        try {
-            stopRingtone()
-            outgoingToneGenerator = ToneGenerator(AudioManager.STREAM_VOICE_CALL, 80)
-            outgoingToneGenerator?.startTone(ToneGenerator.TONE_SUP_RINGTONE)
-        } catch (e: Exception) {
-            Log.e(TAG, "Error playing outgoing ring tone", e)
+        ringtoneJob?.cancel()
+        ringtoneJob = scope.launch(Dispatchers.IO) {
+            try {
+                synchronized(this@AudioCallManager) {
+                    stopRingtoneInternal()
+                }
+                val currentStatus = _callSession.value?.status
+                if (!isActive || currentStatus == CallStatus.ENDED || currentStatus == CallStatus.FAILED) return@launch
+
+                val toneGen = ToneGenerator(AudioManager.STREAM_VOICE_CALL, 80)
+                synchronized(this@AudioCallManager) {
+                    outgoingToneGenerator = toneGen
+                }
+                if (isActive && _callSession.value?.status != CallStatus.ENDED && _callSession.value?.status != CallStatus.FAILED) {
+                    try {
+                        toneGen.startTone(ToneGenerator.TONE_SUP_RINGTONE)
+                    } catch (e: Throwable) {
+                        Log.w(TAG, "Error starting outgoing tone", e)
+                    }
+                } else {
+                    synchronized(this@AudioCallManager) {
+                        stopRingtoneInternal()
+                    }
+                }
+            } catch (e: Throwable) {
+                Log.e(TAG, "Error playing outgoing ring tone", e)
+            }
         }
     }
 
     private fun startIncomingRingTone() {
-        try {
-            stopRingtone()
-            val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-            incomingRingtone = RingtoneManager.getRingtone(context, uri)
-            incomingRingtone?.play()
-        } catch (e: Exception) {
-            Log.e(TAG, "Error playing incoming ringtone", e)
+        ringtoneJob?.cancel()
+        ringtoneJob = scope.launch(Dispatchers.IO) {
+            try {
+                synchronized(this@AudioCallManager) {
+                    stopRingtoneInternal()
+                }
+                val currentStatus = _callSession.value?.status
+                if (!isActive || currentStatus == CallStatus.ENDED || currentStatus == CallStatus.FAILED) return@launch
+
+                val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+                val ringtone = RingtoneManager.getRingtone(context, uri)
+                synchronized(this@AudioCallManager) {
+                    incomingRingtone = ringtone
+                }
+                if (isActive && _callSession.value?.status != CallStatus.ENDED && _callSession.value?.status != CallStatus.FAILED) {
+                    try {
+                        ringtone?.play()
+                    } catch (e: Throwable) {
+                        Log.w(TAG, "Error starting ringtone play", e)
+                    }
+                } else {
+                    synchronized(this@AudioCallManager) {
+                        stopRingtoneInternal()
+                    }
+                }
+            } catch (e: Throwable) {
+                Log.e(TAG, "Error playing incoming ringtone", e)
+            }
         }
     }
 
     private fun stopRingtone() {
-        try {
-            outgoingToneGenerator?.stopTone()
-            outgoingToneGenerator?.release()
-        } catch (_: Exception) {}
-        outgoingToneGenerator = null
+        ringtoneJob?.cancel()
+        scope.launch(Dispatchers.IO) {
+            synchronized(this@AudioCallManager) {
+                stopRingtoneInternal()
+            }
+        }
+    }
 
-        try {
-            incomingRingtone?.stop()
-        } catch (_: Exception) {}
+    private fun stopRingtoneInternal() {
+        val toneGen = outgoingToneGenerator
+        outgoingToneGenerator = null
+        if (toneGen != null) {
+            try {
+                toneGen.stopTone()
+            } catch (e: Throwable) {
+                Log.w(TAG, "Error stopping tone generator", e)
+            }
+            try {
+                toneGen.release()
+            } catch (e: Throwable) {
+                Log.w(TAG, "Error releasing tone generator", e)
+            }
+        }
+
+        val ringtone = incomingRingtone
         incomingRingtone = null
+        if (ringtone != null) {
+            try {
+                ringtone.stop()
+            } catch (e: Throwable) {
+                Log.w(TAG, "Error stopping ringtone", e)
+            }
+        }
     }
 
     private fun listenToSignaling() {
@@ -97,22 +162,59 @@ class AudioCallManager(
             socketService.incomingCallFlow.collect { incoming ->
                 if (_callSession.value == null || _callSession.value?.status == CallStatus.ENDED) {
                     val resolvedTargetId = if (!incoming.isGroup) incoming.callerId else incoming.targetId
+                    val currentUserId = sessionManager.currentUser?.id ?: ""
+                    val currentUserName = sessionManager.currentUser?.name ?: sessionManager.currentUser?.username ?: "Me"
+
+                    val initialParticipants = mutableListOf(
+                        CallParticipant(
+                            id = incoming.callerId,
+                            name = incoming.callerName,
+                            status = ParticipantStatus.RINGING
+                        )
+                    )
+                    if (currentUserId.isNotEmpty() && currentUserId != incoming.callerId) {
+                        initialParticipants.add(
+                            CallParticipant(
+                                id = currentUserId,
+                                name = currentUserName,
+                                status = ParticipantStatus.RINGING
+                            )
+                        )
+                    }
+
                     _callSession.value = CallSession(
                         callId = incoming.callId,
+                        roomName = incoming.callId,
                         targetId = resolvedTargetId,
                         title = incoming.title,
                         isGroup = incoming.isGroup,
                         callerId = incoming.callerId,
                         callerName = incoming.callerName,
                         status = CallStatus.RINGING_INCOMING,
-                        participants = listOf(
-                            CallParticipant(
-                                id = incoming.callerId,
-                                name = incoming.callerName
-                            )
-                        )
+                        participants = initialParticipants.distinctBy { it.id }
                     )
+                    socketService.emitCallDelivered(incoming.callId, incoming.callerId)
+                    socketService.emitCallRinging(incoming.callId, incoming.callerId)
                     startIncomingRingTone()
+                }
+            }
+        }
+
+        scope.launch {
+            socketService.callDeliveredFlow.collect { delivered ->
+                val current = _callSession.value
+                if (current != null && current.callId == delivered.callId) {
+                    updateParticipantStatus(delivered.userId, ParticipantStatus.DELIVERED)
+                }
+            }
+        }
+
+        scope.launch {
+            socketService.callRingingFlow.collect { ringing ->
+                val current = _callSession.value
+                if (current != null && current.callId == ringing.callId) {
+                    _callSession.value = current.copy(status = CallStatus.RINGING_OUTGOING)
+                    updateParticipantStatus(ringing.userId, ParticipantStatus.RINGING)
                 }
             }
         }
@@ -122,16 +224,23 @@ class AudioCallManager(
                 val current = _callSession.value
                 if (current != null && current.callId == accepted.callId) {
                     stopRingtone()
-                    val updatedParticipants = current.participants.toMutableList()
-                    if (updatedParticipants.none { it.id == accepted.userId }) {
-                        updatedParticipants.add(CallParticipant(id = accepted.userId, name = accepted.userName))
+                    updateParticipantStatus(accepted.userId, ParticipantStatus.ACCEPTED)
+                    _callSession.value = _callSession.value?.copy(status = CallStatus.CONNECTING)
+                    connectToLiveKitRoom(current.callId, current.roomName)
+                }
+            }
+        }
+
+        scope.launch {
+            socketService.participantStatusFlow.collect { pStatus ->
+                val current = _callSession.value
+                if (current != null && current.callId == pStatus.callId) {
+                    val pEnumStatus = try {
+                        ParticipantStatus.valueOf(pStatus.status)
+                    } catch (_: Exception) {
+                        ParticipantStatus.CONNECTED
                     }
-                    _callSession.value = current.copy(
-                        status = CallStatus.CONNECTED,
-                        participants = updatedParticipants
-                    )
-                    startAudioHardware()
-                    startTimer()
+                    updateParticipantStatus(pStatus.userId, pEnumStatus)
                 }
             }
         }
@@ -143,19 +252,8 @@ class AudioCallManager(
                     if (!current.isGroup || ended.userId == current.callerId) {
                         endCall()
                     } else {
-                        // Remove participant from group call
-                        val updated = current.participants.filterNot { it.id == ended.userId }
-                        _callSession.value = current.copy(participants = updated)
+                        updateParticipantStatus(ended.userId, ParticipantStatus.LEFT)
                     }
-                }
-            }
-        }
-
-        scope.launch {
-            socketService.audioChunkFlow.collect { (_, pcmBytes) ->
-                val current = _callSession.value
-                if (current != null && current.status == CallStatus.CONNECTED) {
-                    audioTrack?.write(pcmBytes, 0, pcmBytes.size)
                 }
             }
         }
@@ -166,22 +264,31 @@ class AudioCallManager(
         val currentUserName = sessionManager.currentUser?.name ?: sessionManager.currentUser?.username ?: "Me"
         val callId = UUID.randomUUID().toString()
 
+        val initialParticipants = mutableListOf(
+            CallParticipant(id = currentUserId, name = currentUserName, status = ParticipantStatus.CONNECTED)
+        )
+        if (!isGroup && targetId.isNotEmpty()) {
+            initialParticipants.add(
+                CallParticipant(id = targetId, name = title, status = ParticipantStatus.INVITED)
+            )
+        }
+
         val newSession = CallSession(
             callId = callId,
+            roomName = callId,
             targetId = targetId,
             title = title,
             isGroup = isGroup,
             callerId = currentUserId,
             callerName = currentUserName,
-            status = CallStatus.RINGING_OUTGOING,
-            participants = listOf(
-                CallParticipant(id = currentUserId, name = currentUserName)
-            )
+            status = CallStatus.INITIATING,
+            participants = initialParticipants
         )
 
         _callSession.value = newSession
         startOutgoingRingTone()
         socketService.emitCallInitiated(callId, targetId, isGroup, title)
+        _callSession.value = newSession.copy(status = CallStatus.RINGING_OUTGOING)
     }
 
     fun acceptCall() {
@@ -191,18 +298,25 @@ class AudioCallManager(
         val currentUserName = sessionManager.currentUser?.name ?: sessionManager.currentUser?.username ?: "Me"
 
         val updatedParticipants = current.participants.toMutableList()
-        if (updatedParticipants.none { it.id == currentUserId }) {
-            updatedParticipants.add(CallParticipant(id = currentUserId, name = currentUserName))
+        val existingIndex = updatedParticipants.indexOfFirst { it.id == currentUserId }
+        val meParticipant = CallParticipant(
+            id = currentUserId,
+            name = currentUserName,
+            status = ParticipantStatus.CONNECTING
+        )
+        if (existingIndex >= 0) {
+            updatedParticipants[existingIndex] = meParticipant
+        } else {
+            updatedParticipants.add(meParticipant)
         }
 
         _callSession.value = current.copy(
-            status = CallStatus.CONNECTED,
+            status = CallStatus.CONNECTING,
             participants = updatedParticipants
         )
 
         socketService.emitCallAccepted(current.callId, current.targetId, current.callerId)
-        startAudioHardware()
-        startTimer()
+        connectToLiveKitRoom(current.callId, current.roomName)
     }
 
     fun rejectCall() {
@@ -213,17 +327,27 @@ class AudioCallManager(
     }
 
     fun endCall() {
+        val current = _callSession.value ?: return
+        if (current.status == CallStatus.ENDED) return
+
+        participantDisconnectJobs.values.forEach { it.cancel() }
+        participantDisconnectJobs.clear()
+        roomDisconnectJob?.cancel()
+        roomDisconnectJob = null
+
         stopRingtone()
-        val current = _callSession.value
-        if (current != null) {
-            socketService.emitCallEnded(current.callId, current.targetId, current.callerId)
-        }
-        stopAudioHardware()
+        socketService.emitCallEnded(current.callId, current.targetId, current.callerId)
+        socketService.emitParticipantStatus(current.callId, ParticipantStatus.LEFT.name)
+        disconnectLiveKitRoom()
+        CallForegroundService.stop(context)
+        audioRouteManager.resetAudioMode()
         timerJob?.cancel()
-        _callSession.value = current?.copy(status = CallStatus.ENDED)
+        _callSession.value = current.copy(status = CallStatus.ENDED)
         scope.launch {
             delay(1000)
-            _callSession.value = null
+            if (_callSession.value?.status == CallStatus.ENDED) {
+                _callSession.value = null
+            }
         }
     }
 
@@ -231,112 +355,263 @@ class AudioCallManager(
         val current = _callSession.value ?: return
         val nextState = !current.isMuted
         _callSession.value = current.copy(isMuted = nextState)
+        scope.launch {
+            livekitRoom?.localParticipant?.setMicrophoneEnabled(!nextState)
+        }
+        CallForegroundService.start(context, current.title, nextState)
     }
 
     fun toggleSpeaker() {
         val current = _callSession.value ?: return
         val nextState = !current.isSpeakerOn
-        _callSession.value = current.copy(isSpeakerOn = nextState)
-        try {
-            audioManager.isSpeakerphoneOn = nextState
-        } catch (e: Exception) {
-            Log.e(TAG, "Error setting speakerphone", e)
-        }
+        val newRoute = if (nextState) AudioRoute.SPEAKER else AudioRoute.EARPIECE
+        _callSession.value = current.copy(isSpeakerOn = nextState, audioRoute = newRoute)
+        audioRouteManager.setAudioRoute(newRoute)
     }
 
-    @Suppress("MissingPermission")
-    private fun startAudioHardware() {
-        try {
-            audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
-            audioManager.isSpeakerphoneOn = _callSession.value?.isSpeakerOn ?: false
+    private fun connectToLiveKitRoom(callId: String, roomName: String) {
+        scope.launch(Dispatchers.IO) {
+            try {
+                audioRouteManager.setCallAudioMode()
 
-            val minRecBufferSize = AudioRecord.getMinBufferSize(sampleRate, channelConfigIn, audioFormat)
-            val minTrackBufferSize = AudioTrack.getMinBufferSize(sampleRate, channelConfigOut, audioFormat)
-
-            audioTrack = AudioTrack.Builder()
-                .setAudioFormat(
-                    AudioFormat.Builder()
-                        .setEncoding(audioFormat)
-                        .setSampleRate(sampleRate)
-                        .setChannelMask(channelConfigOut)
-                        .build()
-                )
-                .setBufferSizeInBytes(minTrackBufferSize * 2)
-                .build().apply {
-                    play()
-                }
-
-            val bufferSize = minRecBufferSize.coerceAtLeast(640)
-            val record = AudioRecord(
-                MediaRecorder.AudioSource.VOICE_COMMUNICATION,
-                sampleRate,
-                channelConfigIn,
-                audioFormat,
-                bufferSize
-            )
-            audioRecord = record
-
-            if (AcousticEchoCanceler.isAvailable()) {
-                try {
-                    AcousticEchoCanceler.create(record.audioSessionId)?.enabled = true
+                val response = try {
+                    apiService.getCallToken(CallTokenRequest(callId, roomName))
                 } catch (e: Exception) {
-                    Log.e(TAG, "Error enabling AcousticEchoCanceler", e)
+                    Log.w(TAG, "Backend LiveKit token fetch failed; attempting fallback url", e)
+                    null
                 }
-            }
-            if (AutomaticGainControl.isAvailable()) {
-                try {
-                    AutomaticGainControl.create(record.audioSessionId)?.enabled = true
-                } catch (e: Exception) {
-                    Log.e(TAG, "Error enabling AutomaticGainControl", e)
+
+                val tokenData = response?.body()?.data
+                val token = tokenData?.token
+                val rawUrl = tokenData?.livekitUrl
+                    ?: sessionManager.baseUrl.replace(":8000", ":7880")
+                val livekitUrl = rawUrl
+                    .replace("http://", "ws://")
+                    .replace("https://", "wss://")
+
+                if (token.isNullOrBlank()) {
+                    Log.e(TAG, "No valid token received for LiveKit room $roomName")
+                    scope.launch(Dispatchers.Main) {
+                        _callSession.value = _callSession.value?.copy(status = CallStatus.FAILED)
+                    }
+                    return@launch
                 }
-            }
 
-            record.startRecording()
+                if (_callSession.value?.status == CallStatus.ENDED) return@launch
 
-            recordJob?.cancel()
-            recordJob = scope.launch(Dispatchers.IO) {
-                val buffer = ByteArray(640)
-                while (isActive && _callSession.value?.status == CallStatus.CONNECTED) {
-                    val read = audioRecord?.read(buffer, 0, buffer.size) ?: -1
-                    if (read > 0) {
-                        val session = _callSession.value
-                        if (session != null && !session.isMuted) {
-                            val chunkToSend = buffer.copyOf(read)
-                            socketService.emitAudioChunk(session.callId, session.targetId, session.callerId, chunkToSend)
-                        }
+                if (livekitRoom == null) {
+                    livekitRoom = LiveKit.create(context)
+                }
+
+                livekitRoom?.let { r ->
+                    if (_callSession.value?.status == CallStatus.ENDED) {
+                        r.disconnect()
+                        r.release()
+                        return@launch
+                    }
+                    r.connect(livekitUrl, token)
+                    r.localParticipant.setMicrophoneEnabled(!(_callSession.value?.isMuted ?: false))
+                    listenToLiveKitRoomEvents(r)
+                }
+
+                scope.launch(Dispatchers.Main) {
+                    val current = _callSession.value
+                    if (current != null && current.status != CallStatus.ENDED) {
+                        _callSession.value = current.copy(
+                            status = CallStatus.CONNECTED,
+                            livekitUrl = livekitUrl,
+                            token = token
+                        )
+                        val currentUserId = sessionManager.currentUser?.id ?: ""
+                        updateParticipantStatus(currentUserId, ParticipantStatus.CONNECTED)
+                        socketService.emitParticipantStatus(callId, ParticipantStatus.CONNECTED.name)
+                        CallForegroundService.start(context, current.title, current.isMuted)
+                        startTimer()
                     }
                 }
+            } catch (e: Exception) {
+                Log.e(TAG, "Error connecting to LiveKit room", e)
+                scope.launch(Dispatchers.Main) {
+                    _callSession.value = _callSession.value?.copy(status = CallStatus.FAILED)
+                }
             }
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to start audio hardware", e)
         }
     }
 
-    private fun stopAudioHardware() {
-        recordJob?.cancel()
-        recordJob = null
+    private fun listenToLiveKitRoomEvents(room: Room) {
+        scope.launch {
+            room.events.collect { event ->
+                when (event) {
+                    is RoomEvent.ParticipantConnected -> {
+                        val pId = event.participant.identity?.value ?: ""
+                        val pName = event.participant.name ?: pId
+                        if (pId.isNotEmpty()) {
+                            participantDisconnectJobs[pId]?.cancel()
+                            participantDisconnectJobs.remove(pId)
+                            addOrUpdateParticipant(pId, pName, ParticipantStatus.CONNECTED)
+                        }
+                    }
+                    is RoomEvent.ParticipantDisconnected -> {
+                        val pId = event.participant.identity?.value ?: ""
+                        Log.d(TAG, "LiveKit participant disconnected: $pId")
+                        if (pId.isNotEmpty()) {
+                            handleParticipantDisconnectedWithGracePeriod(pId)
+                        } else {
+                            val current = _callSession.value
+                            if (current != null && !current.isGroup) {
+                                handleParticipantDisconnectedWithGracePeriod(current.targetId)
+                            }
+                        }
+                    }
+                    is RoomEvent.Reconnecting -> {
+                        val currentUserId = sessionManager.currentUser?.id ?: ""
+                        updateParticipantStatus(currentUserId, ParticipantStatus.RECONNECTING)
+                    }
+                    is RoomEvent.Reconnected -> {
+                        val currentUserId = sessionManager.currentUser?.id ?: ""
+                        updateParticipantStatus(currentUserId, ParticipantStatus.CONNECTED)
+                    }
+                    is RoomEvent.Disconnected -> {
+                        Log.d(TAG, "LiveKit room disconnected event received")
+                        handleRoomDisconnectedWithGracePeriod()
+                    }
+                    else -> {}
+                }
+            }
+        }
+    }
 
-        try {
-            audioRecord?.stop()
-            audioRecord?.release()
-        } catch (_: Exception) {}
-        audioRecord = null
+    private fun handleParticipantDisconnectedWithGracePeriod(userId: String) {
+        val current = _callSession.value ?: return
+        if (current.status == CallStatus.ENDED || current.status == CallStatus.FAILED) return
 
-        try {
-            audioTrack?.stop()
-            audioTrack?.release()
-        } catch (_: Exception) {}
-        audioTrack = null
+        updateParticipantStatus(userId, ParticipantStatus.RECONNECTING)
 
-        try {
-            audioManager.mode = AudioManager.MODE_NORMAL
-            audioManager.isSpeakerphoneOn = false
-        } catch (_: Exception) {}
+        participantDisconnectJobs[userId]?.cancel()
+        participantDisconnectJobs[userId] = scope.launch {
+            delay(10000)
+            if (isActive) {
+                Log.d(TAG, "Grace period expired for participant $userId, marking as LEFT")
+                updateParticipantStatus(userId, ParticipantStatus.LEFT)
+            }
+        }
+    }
+
+    private fun handleRoomDisconnectedWithGracePeriod() {
+        val current = _callSession.value ?: return
+        if (current.status == CallStatus.ENDED || current.status == CallStatus.FAILED) return
+
+        roomDisconnectJob?.cancel()
+        roomDisconnectJob = scope.launch {
+            delay(8000)
+            val currentStatus = _callSession.value?.status
+            if (isActive && currentStatus != null && currentStatus != CallStatus.ENDED && currentStatus != CallStatus.FAILED) {
+                Log.d(TAG, "Room disconnect grace period expired, ending call")
+                endCall()
+            }
+        }
+    }
+
+    private fun disconnectLiveKitRoom() {
+        val roomToDisconnect = livekitRoom
+        livekitRoom = null
+        if (roomToDisconnect != null) {
+            scope.launch(Dispatchers.IO) {
+                try {
+                    roomToDisconnect.localParticipant.setMicrophoneEnabled(false)
+                } catch (e: Throwable) {
+                    Log.w(TAG, "Error disabling microphone on disconnect", e)
+                }
+                try {
+                    roomToDisconnect.disconnect()
+                } catch (e: Throwable) {
+                    Log.e(TAG, "Error disconnecting LiveKit room", e)
+                }
+                try {
+                    roomToDisconnect.release()
+                } catch (e: Throwable) {
+                    Log.w(TAG, "Error releasing LiveKit room", e)
+                }
+            }
+        }
+    }
+
+    private fun addOrUpdateParticipant(userId: String, name: String, status: ParticipantStatus) {
+        val current = _callSession.value ?: return
+        val updated = current.participants.toMutableList()
+        val index = updated.indexOfFirst { it.id == userId }
+        val participant = CallParticipant(
+            id = userId,
+            name = if (name.isNotEmpty()) name else (updated.getOrNull(index)?.name ?: "Participant"),
+            status = status
+        )
+        if (index >= 0) {
+            updated[index] = participant
+        } else {
+            updated.add(participant)
+        }
+        val distinctUpdated = updated.distinctBy { it.id }
+        _callSession.value = current.copy(participants = distinctUpdated)
+        checkAndHandleAutoEndCall(current, distinctUpdated)
+    }
+
+    private fun updateParticipantStatus(userId: String, status: ParticipantStatus) {
+        val current = _callSession.value ?: return
+
+        if (status == ParticipantStatus.CONNECTED || status == ParticipantStatus.ACCEPTED) {
+            participantDisconnectJobs[userId]?.cancel()
+            participantDisconnectJobs.remove(userId)
+            roomDisconnectJob?.cancel()
+            roomDisconnectJob = null
+        }
+
+        val updated = current.participants.map { participant ->
+            if (participant.id == userId) {
+                participant.copy(status = status)
+            } else {
+                participant
+            }
+        }.toMutableList()
+
+        if (userId.isNotEmpty() && updated.none { it.id == userId }) {
+            updated.add(CallParticipant(id = userId, name = "Participant", status = status))
+        }
+
+        val distinctUpdated = updated.distinctBy { it.id }
+        _callSession.value = current.copy(participants = distinctUpdated)
+        checkAndHandleAutoEndCall(current, distinctUpdated)
+    }
+
+    private fun checkAndHandleAutoEndCall(current: CallSession, participants: List<CallParticipant>) {
+        if (current.status == CallStatus.ENDED || current.status == CallStatus.FAILED) return
+
+        val currentUserId = sessionManager.currentUser?.id ?: ""
+        val otherParticipants = participants.filter { it.id != currentUserId }
+
+        if (!current.isGroup) {
+            if (otherParticipants.isNotEmpty() && otherParticipants.any {
+                it.status == ParticipantStatus.LEFT ||
+                it.status == ParticipantStatus.DECLINED ||
+                it.status == ParticipantStatus.FAILED
+            }) {
+                Log.d(TAG, "Auto-ending 1-on-1 call because other participant status is ${otherParticipants.firstOrNull()?.status}")
+                endCall()
+            }
+        } else {
+            if (otherParticipants.isNotEmpty() && otherParticipants.all {
+                it.status == ParticipantStatus.LEFT ||
+                it.status == ParticipantStatus.DECLINED ||
+                it.status == ParticipantStatus.FAILED
+            }) {
+                Log.d(TAG, "Auto-ending group call because all other participants left/declined/failed")
+                endCall()
+            }
+        }
     }
 
     private fun startTimer() {
         timerJob?.cancel()
-        timerJob = scope.launch {
+        timerJob = scope.launch(Dispatchers.Main) {
             while (isActive && _callSession.value?.status == CallStatus.CONNECTED) {
                 delay(1000)
                 _callSession.value?.let { current ->

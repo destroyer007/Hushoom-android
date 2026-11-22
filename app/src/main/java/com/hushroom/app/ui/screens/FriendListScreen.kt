@@ -224,7 +224,11 @@ fun FriendListScreen(
                     contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    items(filteredFriends) { friend ->
+                    val uniqueFriends = filteredFriends.distinctBy { it.userId }
+                    items(
+                        items = uniqueFriends,
+                        key = { "friend_${it.userId}" }
+                    ) { friend ->
                         FriendItemRow(
                             friend = friend,
                             onClick = { onNavigateToFriendProfile(friend.userId) }

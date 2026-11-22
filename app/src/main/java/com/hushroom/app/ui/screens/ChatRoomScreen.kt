@@ -1,5 +1,10 @@
 package com.hushroom.app.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -77,10 +82,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import com.hushroom.app.HushroomApp
 import com.hushroom.app.data.local.entity.MessageStatus
 import com.hushroom.app.data.model.ChatMessage
@@ -117,6 +124,22 @@ fun ChatRoomScreen(
 
     var inputText by remember { mutableStateOf("") }
     var targetFriendId by remember { mutableStateOf<String?>(null) }
+
+    val context = LocalContext.current
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { isGranted ->
+        if (isGranted) {
+            val target = if (!isGroup && targetFriendId != null) targetFriendId!! else momentId
+            app.audioCallManager.startCall(
+                targetId = target,
+                title = title,
+                isGroup = isGroup
+            )
+        } else {
+            Toast.makeText(context, "Microphone permission required for call", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     LaunchedEffect(momentId) {
         if (!isGroup) {
@@ -208,12 +231,21 @@ fun ChatRoomScreen(
                 actions = {
                     IconButton(
                         onClick = {
-                            val target = if (!isGroup && targetFriendId != null) targetFriendId!! else momentId
-                            app.audioCallManager.startCall(
-                                targetId = target,
-                                title = title,
-                                isGroup = isGroup
-                            )
+                            val hasPermission = ContextCompat.checkSelfPermission(
+                                context,
+                                Manifest.permission.RECORD_AUDIO
+                            ) == PackageManager.PERMISSION_GRANTED
+
+                            if (hasPermission) {
+                                val target = if (!isGroup && targetFriendId != null) targetFriendId!! else momentId
+                                app.audioCallManager.startCall(
+                                    targetId = target,
+                                    title = title,
+                                    isGroup = isGroup
+                                )
+                            } else {
+                                permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            }
                         },
                         modifier = Modifier.padding(end = 8.dp)
                     ) {

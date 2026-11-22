@@ -204,7 +204,8 @@ fun CloseFriendsScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(filtered) { item ->
+                    val uniqueCloseFriends = filtered.distinctBy { it.userId }
+                    items(uniqueCloseFriends, key = { "close_friend_${it.userId}" }) { item ->
                         val name = item.name ?: item.username ?: "User"
                         val handle = item.username?.let { "@$it" } ?: ""
 

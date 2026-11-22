@@ -1,10 +1,14 @@
 package com.hushroom.app.ui.screens
 
+import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -74,6 +78,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.compose.ui.window.Dialog
 import coil.compose.SubcomposeAsyncImage
 import coil.request.ImageRequest
@@ -219,6 +224,21 @@ fun FriendProfileScreen(
             // silent fallback
         } finally {
             isLoading = false
+        }
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { isGranted ->
+        if (isGranted) {
+            val titleName = profile?.name ?: profile?.username ?: "Friend"
+            app.audioCallManager.startCall(
+                targetId = userId,
+                title = titleName,
+                isGroup = false
+            )
+        } else {
+            Toast.makeText(context, "Microphone permission required for call", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -651,11 +671,21 @@ fun FriendProfileScreen(
                                     label = "Call",
                                     tint = SecondaryCyan,
                                     onClick = {
-                                        app.audioCallManager.startCall(
-                                            targetId = userId,
-                                            title = displayName,
-                                            isGroup = false
-                                        )
+                                        val hasPermission = ContextCompat.checkSelfPermission(
+                                            context,
+                                            Manifest.permission.RECORD_AUDIO
+                                        ) == PackageManager.PERMISSION_GRANTED
+
+                                        val titleName = profile?.name ?: profile?.username ?: "Friend"
+                                        if (hasPermission) {
+                                            app.audioCallManager.startCall(
+                                                targetId = userId,
+                                                title = titleName,
+                                                isGroup = false
+                                            )
+                                        } else {
+                                            permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                        }
                                     }
                                 )
                             }

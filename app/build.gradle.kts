@@ -49,6 +49,11 @@ android {
         compose = true
         buildConfig = true
     }
+    packaging {
+        jniLibs {
+            useLegacyPackaging = false
+        }
+    }
 }
 
 dependencies {
@@ -80,6 +85,10 @@ dependencies {
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
     implementation(libs.androidx.work.runtime.ktx)
+
+    // Real-Time Audio Calling (LiveKit SFU & Media)
+    implementation(libs.livekit.android)
+    implementation(libs.androidx.media)
 
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)

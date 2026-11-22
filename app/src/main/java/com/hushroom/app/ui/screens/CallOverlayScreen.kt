@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -20,6 +21,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -33,6 +36,7 @@ import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -53,17 +57,10 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import com.hushroom.app.HushroomApp
+import com.hushroom.app.data.model.CallParticipant
 import com.hushroom.app.data.model.CallStatus
-import com.hushroom.app.ui.theme.ErrorNeon
-import com.hushroom.app.ui.theme.OnSurface
-import com.hushroom.app.ui.theme.OnSurfaceVariant
-import com.hushroom.app.ui.theme.OutlineColor
-import com.hushroom.app.ui.theme.PrimaryElectricPurple
-import com.hushroom.app.ui.theme.SecondaryCyan
+import com.hushroom.app.data.model.ParticipantStatus
 import com.hushroom.app.ui.theme.SurfaceBackground
-import com.hushroom.app.ui.theme.SurfaceContainer
-import com.hushroom.app.ui.theme.SurfaceContainerHigh
-import com.hushroom.app.ui.theme.TertiaryNeonGreen
 
 @Composable
 fun CallOverlayScreen() {
@@ -124,10 +121,18 @@ fun CallOverlayScreen() {
                         )
                     }
 
-                    CallStatus.RINGING_OUTGOING -> {
+                    CallStatus.INITIATING, CallStatus.RINGING_OUTGOING -> {
                         OutgoingCallContent(
                             title = currentSession.title,
                             isGroup = currentSession.isGroup,
+                            statusText = if (currentSession.status == CallStatus.INITIATING) "INITIATING..." else "RINGING...",
+                            onCut = { callManager.endCall() }
+                        )
+                    }
+
+                    CallStatus.CONNECTING -> {
+                        ConnectingCallContent(
+                            title = currentSession.title,
                             onCut = { callManager.endCall() }
                         )
                     }
@@ -148,6 +153,13 @@ fun CallOverlayScreen() {
 
                     CallStatus.ENDED -> {
                         EndedCallContent(title = currentSession.title)
+                    }
+
+                    CallStatus.FAILED -> {
+                        FailedCallContent(
+                            title = currentSession.title,
+                            onDismiss = { callManager.endCall() }
+                        )
                     }
 
                     else -> {}
@@ -217,9 +229,6 @@ fun IncomingCallContent(
                     color = MaterialTheme.colorScheme.secondary
                 )
             }
-
-            Spacer(modifier = Modifier.height(30.dp))
-            AudioWaveVisualizer()
         }
 
         // Action Buttons: Accept / Cut
@@ -275,6 +284,7 @@ fun IncomingCallContent(
 fun OutgoingCallContent(
     title: String,
     isGroup: Boolean,
+    statusText: String,
     onCut: () -> Unit
 ) {
     Column(
@@ -305,7 +315,7 @@ fun OutgoingCallContent(
             Spacer(modifier = Modifier.height(20.dp))
 
             Text(
-                text = "CALLING...",
+                text = statusText,
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.secondary,
                 fontWeight = FontWeight.Bold,
@@ -320,12 +330,8 @@ fun OutgoingCallContent(
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
             )
-
-            Spacer(modifier = Modifier.height(30.dp))
-            AudioWaveVisualizer()
         }
 
-        // Cut button
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.padding(bottom = 40.dp)
@@ -350,13 +356,75 @@ fun OutgoingCallContent(
 }
 
 @Composable
+fun ConnectingCallContent(
+    title: String,
+    onCut: () -> Unit
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier.fillMaxSize()
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.padding(top = 40.dp)
+        ) {
+            CircularProgressIndicator(
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(60.dp)
+            )
+
+            Spacer(modifier = Modifier.height(20.dp))
+
+            Text(
+                text = "ESTABLISHING WEBRTC MEDIA...",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.sp
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Text(
+                text = title,
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.padding(bottom = 40.dp)
+        ) {
+            FloatingActionButton(
+                onClick = onCut,
+                containerColor = MaterialTheme.colorScheme.errorContainer,
+                contentColor = MaterialTheme.colorScheme.error,
+                shape = CircleShape,
+                modifier = Modifier.size(68.dp)
+            ) {
+                Icon(
+                    Icons.Default.CallEnd,
+                    contentDescription = "Cut",
+                    modifier = Modifier.size(32.dp)
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Text("Cancel", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.error)
+        }
+    }
+}
+
+@Composable
 fun ActiveCallContent(
     title: String,
     durationSeconds: Int,
     isGroup: Boolean,
     isMuted: Boolean,
     isSpeakerOn: Boolean,
-    participants: List<com.hushroom.app.data.model.CallParticipant>,
+    participants: List<CallParticipant>,
     onMuteToggle: () -> Unit,
     onSpeakerToggle: () -> Unit,
     onCut: () -> Unit
@@ -364,6 +432,7 @@ fun ActiveCallContent(
     val minutes = durationSeconds / 60
     val seconds = durationSeconds % 60
     val formattedTimer = String.format("%02d:%02d", minutes, seconds)
+    val connectedCount = participants.count { it.status == ParticipantStatus.CONNECTED }
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -382,15 +451,29 @@ fun ActiveCallContent(
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = formattedTimer,
-                style = MaterialTheme.typography.titleMedium,
+                text = "$formattedTimer • $connectedCount Connected",
+                style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.tertiary,
                 fontWeight = FontWeight.Bold
             )
 
-            Spacer(modifier = Modifier.height(30.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
-            AudioWaveVisualizer()
+            val uniqueParticipants = participants.distinctBy { it.id }
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(220.dp)
+                    .padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(
+                    items = uniqueParticipants,
+                    key = { "call_participant_${it.id}" }
+                ) { participant ->
+                    ParticipantRowItem(participant = participant)
+                }
+            }
         }
 
         // Active Call Controls: Speaker, Mute, Cut
@@ -470,6 +553,61 @@ fun ActiveCallContent(
 }
 
 @Composable
+fun ParticipantRowItem(participant: CallParticipant) {
+    val statusColor = when (participant.status) {
+        ParticipantStatus.CONNECTED -> MaterialTheme.colorScheme.tertiary
+        ParticipantStatus.CONNECTING, ParticipantStatus.RINGING -> MaterialTheme.colorScheme.secondary
+        ParticipantStatus.RECONNECTING -> MaterialTheme.colorScheme.error
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
+        shape = RoundedCornerShape(12.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surface),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Default.Person,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Text(
+                    text = participant.name,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+
+            Text(
+                text = participant.status.name,
+                style = MaterialTheme.typography.labelSmall,
+                color = statusColor,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
+}
+
+@Composable
 fun EndedCallContent(title: String) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -489,5 +627,36 @@ fun EndedCallContent(title: String) {
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface
         )
+    }
+}
+
+@Composable
+fun FailedCallContent(title: String, onDismiss: () -> Unit) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+        modifier = Modifier.fillMaxSize()
+    ) {
+        Icon(
+            Icons.Default.CallEnd,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.error,
+            modifier = Modifier.size(60.dp)
+        )
+        Spacer(modifier = Modifier.height(16.dp))
+        Text(
+            text = "Call Connection Failed",
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.error
+        )
+        Spacer(modifier = Modifier.height(24.dp))
+        FloatingActionButton(
+            onClick = onDismiss,
+            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+            contentColor = MaterialTheme.colorScheme.onSurface
+        ) {
+            Text("Close", modifier = Modifier.padding(horizontal = 16.dp))
+        }
     }
 }

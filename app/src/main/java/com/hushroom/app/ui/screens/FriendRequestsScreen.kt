@@ -317,7 +317,8 @@ fun FriendRequestsScreen(
                         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        items(currentList, key = { it.request_id }) { req ->
+                        val uniqueRequests = currentList.distinctBy { it.request_id }
+                        items(uniqueRequests, key = { "request_${it.request_id}" }) { req ->
                             val isProcessing = actioningIds.contains(req.request_id)
                             val name = req.name ?: req.username ?: "User"
                             val handle = req.username?.let { "@$it" } ?: ""

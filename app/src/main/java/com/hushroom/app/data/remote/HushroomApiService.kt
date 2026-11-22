@@ -19,6 +19,9 @@ import com.hushroom.app.data.model.SignupRequest
 import com.hushroom.app.data.model.UpdateProfileRequest
 import com.hushroom.app.data.model.ProfilePictureUploadResponse
 import com.hushroom.app.data.model.ProfilePictureUrlResponse
+import com.hushroom.app.data.model.CallTokenRequest
+import com.hushroom.app.data.model.CallTokenResponse
+import com.hushroom.app.data.model.CallTokenApiResponse
 import okhttp3.MultipartBody
 import retrofit2.Response
 import retrofit2.http.Body
@@ -45,6 +48,9 @@ interface HushroomApiService {
 
     @POST("api/v1/auth/signup")
     suspend fun signup(@Body request: SignupRequest): Response<AuthResponse>
+
+    @POST("api/v1/calls/token")
+    suspend fun getCallToken(@Body request: CallTokenRequest): Response<CallTokenApiResponse>
 
     @GET("api/v1/profile/me")
     suspend fun getProfile(): Response<ProfileApiResponse>

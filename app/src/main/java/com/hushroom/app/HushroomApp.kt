@@ -37,7 +37,7 @@ class HushroomApp : Application(), ImageLoaderFactory {
         apiClient = ApiClient(sessionManager)
         socketService = SocketService(sessionManager)
         contactRepository = ContactRepository(this, apiClient.apiService, sessionManager)
-        audioCallManager = AudioCallManager(this, socketService, sessionManager)
+        audioCallManager = AudioCallManager(this, socketService, apiClient.apiService, sessionManager)
 
         // Connect socket on startup
         socketService.connect()

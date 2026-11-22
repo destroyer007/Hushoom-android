@@ -58,6 +58,15 @@ class SocketService(
     private val _callEndedFlow = MutableSharedFlow<CallEndedData>(extraBufferCapacity = 10)
     val callEndedFlow: SharedFlow<CallEndedData> = _callEndedFlow.asSharedFlow()
 
+    private val _participantStatusFlow = MutableSharedFlow<ParticipantStatusData>(extraBufferCapacity = 32)
+    val participantStatusFlow: SharedFlow<ParticipantStatusData> = _participantStatusFlow.asSharedFlow()
+
+    private val _callRingingFlow = MutableSharedFlow<CallRingingData>(extraBufferCapacity = 10)
+    val callRingingFlow: SharedFlow<CallRingingData> = _callRingingFlow.asSharedFlow()
+
+    private val _callDeliveredFlow = MutableSharedFlow<CallDeliveredData>(extraBufferCapacity = 10)
+    val callDeliveredFlow: SharedFlow<CallDeliveredData> = _callDeliveredFlow.asSharedFlow()
+
     private val _audioChunkFlow = MutableSharedFlow<Pair<String, ByteArray>>(
         extraBufferCapacity = 256,
         onBufferOverflow = BufferOverflow.DROP_OLDEST
@@ -285,6 +294,36 @@ class SocketService(
                     val userId = raw.optString("userId")
                     if (callId.isNotEmpty()) {
                         _callEndedFlow.tryEmit(CallEndedData(callId, userId))
+                    }
+                }
+
+                on("CALL_DELIVERED") { args ->
+                    val raw = args.firstOrNull() as? JSONObject ?: return@on
+                    val callId = raw.optString("callId")
+                    val userId = raw.optString("userId")
+                    if (callId.isNotEmpty()) {
+                        _callDeliveredFlow.tryEmit(CallDeliveredData(callId, userId))
+                    }
+                }
+
+                on("CALL_RINGING") { args ->
+                    val raw = args.firstOrNull() as? JSONObject ?: return@on
+                    val callId = raw.optString("callId")
+                    val userId = raw.optString("userId")
+                    if (callId.isNotEmpty()) {
+                        _callRingingFlow.tryEmit(CallRingingData(callId, userId))
+                    }
+                }
+
+                on("PARTICIPANT_STATUS_UPDATE") { args ->
+                    val raw = args.firstOrNull() as? JSONObject ?: return@on
+                    val callId = raw.optString("callId")
+                    val userId = raw.optString("userId")
+                    val status = raw.optString("status")
+                    val seq = raw.optLong("seq", 0L)
+                    val eventId = raw.optString("eventId", "")
+                    if (callId.isNotEmpty() && userId.isNotEmpty()) {
+                        _participantStatusFlow.tryEmit(ParticipantStatusData(callId, userId, status, seq, eventId))
                     }
                 }
 
@@ -864,6 +903,50 @@ class SocketService(
         socket?.emit("CALL_ENDED", payload)
     }
 
+    fun emitCallDelivered(callId: String, callerId: String) {
+        val currentUser = sessionManager.currentUser
+        val payload = JSONObject().apply {
+            put("callId", callId)
+            put("callerId", callerId)
+            put("userId", currentUser?.id ?: "")
+            put("eventId", UUID.randomUUID().toString())
+            put("timestamp", System.currentTimeMillis())
+        }
+        socket?.emit("CALL_DELIVERED", payload)
+    }
+
+    fun emitCallRinging(callId: String, callerId: String) {
+        val currentUser = sessionManager.currentUser
+        val payload = JSONObject().apply {
+            put("callId", callId)
+            put("callerId", callerId)
+            put("userId", currentUser?.id ?: "")
+            put("eventId", UUID.randomUUID().toString())
+            put("timestamp", System.currentTimeMillis())
+        }
+        socket?.emit("CALL_RINGING", payload)
+    }
+
+    fun emitParticipantStatus(callId: String, status: String) {
+        val currentUser = sessionManager.currentUser
+        val payload = JSONObject().apply {
+            put("callId", callId)
+            put("userId", currentUser?.id ?: "")
+            put("status", status)
+            put("eventId", UUID.randomUUID().toString())
+            put("timestamp", System.currentTimeMillis())
+        }
+        socket?.emit("PARTICIPANT_STATUS_UPDATE", payload)
+    }
+
+    fun emitCallSyncState(callId: String, lastSeq: Long) {
+        val payload = JSONObject().apply {
+            put("callId", callId)
+            put("lastReceivedSeq", lastSeq)
+        }
+        socket?.emit("CALL_SYNC_STATE", payload)
+    }
+
     fun emitAudioChunk(callId: String, targetId: String, callerId: String, pcmBytes: ByteArray) {
         val currentUser = sessionManager.currentUser
         val base64 = android.util.Base64.encodeToString(pcmBytes, android.util.Base64.NO_WRAP)
@@ -906,6 +989,24 @@ data class CallAcceptedData(
 )
 
 data class CallEndedData(
+    val callId: String,
+    val userId: String
+)
+
+data class ParticipantStatusData(
+    val callId: String,
+    val userId: String,
+    val status: String,
+    val seq: Long = 0,
+    val eventId: String = ""
+)
+
+data class CallDeliveredData(
+    val callId: String,
+    val userId: String
+)
+
+data class CallRingingData(
     val callId: String,
     val userId: String
 )
