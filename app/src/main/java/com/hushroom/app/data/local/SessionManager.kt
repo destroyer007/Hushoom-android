@@ -72,6 +72,10 @@ class SessionManager(context: Context) {
         prefs.edit().putString(KEY_MOMENT_MAPPING, gson.toJson(map)).apply()
     }
 
+    fun getMappedKey(key: String): String? {
+        return getMomentMappingMap()[key]
+    }
+
     private fun getMomentMappingMap(): Map<String, String> {
         val json = prefs.getString(KEY_MOMENT_MAPPING, null) ?: return emptyMap()
         return try {

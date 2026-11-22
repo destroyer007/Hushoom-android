@@ -27,6 +27,47 @@ class ContactRepository(
         return sessionManager.getGroupChats()
     }
 
+    suspend fun refreshGroupChats(): List<GroupChat> = withContext(Dispatchers.IO) {
+        try {
+            val response = apiService.getUserGroups(page = 1, limit = 50)
+            if (response.isSuccessful && response.body() != null) {
+                val serverGroups = response.body()!!
+                val mappedGroups = serverGroups.mapNotNull { dto ->
+                    // Exclude 1-on-1 direct moments
+                    if (!dto.pairKey.isNullOrEmpty()) return@mapNotNull null
+                    val parsedTime = parseIsoToEpochMilli(dto.lastUpdated ?: dto.creationDate)
+                    GroupChat(
+                        id = dto.id,
+                        title = dto.title ?: "Group",
+                        lastInteractionTime = parsedTime ?: System.currentTimeMillis()
+                    )
+                }
+                mappedGroups.forEach { sessionManager.saveGroupChat(it) }
+                Log.d(TAG, "Refreshed ${mappedGroups.size} group chats from server")
+                return@withContext sessionManager.getGroupChats()
+            }
+        } catch (e: Exception) {
+            Log.d(TAG, "Failed to refresh group chats: ${e.message}")
+        }
+        return@withContext sessionManager.getGroupChats()
+    }
+
+    private fun parseIsoToEpochMilli(isoString: String?): Long? {
+        if (isoString.isNullOrEmpty()) return null
+        return try {
+            java.time.Instant.parse(isoString).toEpochMilli()
+        } catch (_: Exception) {
+            try {
+                val format = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US).apply {
+                    timeZone = java.util.TimeZone.getTimeZone("UTC")
+                }
+                format.parse(isoString)?.time
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
+
     fun saveGroupChat(groupChat: GroupChat) {
         sessionManager.saveGroupChat(groupChat)
     }

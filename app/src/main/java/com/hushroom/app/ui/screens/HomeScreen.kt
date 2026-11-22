@@ -191,7 +191,7 @@ fun HomeScreen(
         scope.launch {
             isLoading = true
             contacts = contactRepo.getContacts()
-            groupChats = contactRepo.getGroupChats()
+            groupChats = contactRepo.refreshGroupChats()
             isLoading = false
         }
     }
@@ -201,7 +201,7 @@ fun HomeScreen(
             permissionLauncher.launch(Manifest.permission.READ_CONTACTS)
         }
         contacts = contactRepo.getContacts()
-        groupChats = contactRepo.getGroupChats()
+        groupChats = contactRepo.refreshGroupChats()
         isLoading = false
     }
 
@@ -211,7 +211,7 @@ fun HomeScreen(
             if (event == Lifecycle.Event.ON_RESUME) {
                 scope.launch {
                     contacts = contactRepo.getContacts()
-                    groupChats = contactRepo.getGroupChats()
+                    groupChats = contactRepo.refreshGroupChats()
                     isLoading = false
                 }
             }
@@ -227,7 +227,7 @@ fun HomeScreen(
         scope.launch {
             socketService.groupActivatedFlow.collect {
                 contacts = contactRepo.getContacts()
-                groupChats = contactRepo.getGroupChats()
+                groupChats = contactRepo.refreshGroupChats()
             }
         }
     }
@@ -235,7 +235,7 @@ fun HomeScreen(
         scope.launch {
             socketService.rawIncomingMessageFlow.collect {
                 contacts = contactRepo.getContacts()
-                groupChats = contactRepo.getGroupChats()
+                groupChats = contactRepo.refreshGroupChats()
             }
         }
     }

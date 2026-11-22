@@ -4,6 +4,7 @@ import android.util.Log
 import com.google.gson.Gson
 import com.hushroom.app.data.local.SessionManager
 import com.hushroom.app.data.model.ChatMessage
+import com.hushroom.app.data.model.GroupChat
 import com.hushroom.app.data.model.MessageSender
 import com.hushroom.app.data.model.ServerMessage
 import io.socket.client.IO
@@ -177,6 +178,20 @@ class SocketService(
                 on("GROUP_ACTIVATED") { args ->
                     val raw = args.firstOrNull() as? JSONObject ?: return@on
                     val groupId = raw.optString("groupId")
+                    val groupObj = raw.optJSONObject("group")
+                    if (groupObj != null) {
+                        val pairKey = if (groupObj.has("pairKey") && !groupObj.isNull("pairKey")) groupObj.optString("pairKey") else null
+                        if (pairKey.isNullOrEmpty() || pairKey == "null") {
+                            val title = if (groupObj.has("title") && !groupObj.isNull("title")) groupObj.optString("title") else "Group"
+                            val groupChat = GroupChat(
+                                id = groupId,
+                                title = if (title.isNullOrEmpty() || title == "null") "Group" else title,
+                                lastInteractionTime = System.currentTimeMillis()
+                            )
+                            sessionManager.saveGroupChat(groupChat)
+                            Log.d(TAG, "[Socket.IO] Pushed new group directly via WebSocket: $groupId ($title)")
+                        }
+                    }
                     if (groupId.isNotEmpty()) {
                         _groupActivatedFlow.tryEmit(groupId)
                     }
@@ -479,6 +494,15 @@ class SocketService(
         }
     }
 
+    private fun isForCurrentGroup(msgGroupId: String): Boolean {
+        val activeGroup = currentGroupId ?: return false
+        if (msgGroupId.isEmpty()) return false
+        if (msgGroupId.equals(activeGroup, ignoreCase = true)) return true
+        val mapped = sessionManager.getMappedKey(activeGroup)
+        if (!mapped.isNullOrEmpty() && msgGroupId.equals(mapped, ignoreCase = true)) return true
+        return false
+    }
+
     private fun handleSyncMessages(raw: Any) {
         val currentUserId = sessionManager.currentUser?.id
         val parsedList = mutableListOf<ChatMessage>()
@@ -493,7 +517,9 @@ class SocketService(
             for (i in 0 until jsonArray.length()) {
                 val item = jsonArray.getJSONObject(i)
                 val msg = parseServerMessage(item, currentUserId)
-                parsedList.add(msg)
+                if (isForCurrentGroup(msg.groupId) || currentGroupId.isNullOrEmpty()) {
+                    parsedList.add(msg)
+                }
 
                 if (!msg.isOwn && msg.id.isNotEmpty() && !msg.id.startsWith("msg_")) {
                     emitMessageDelivered(msg.id)
@@ -528,26 +554,28 @@ class SocketService(
                 }
             }
 
-            serviceScope.launch {
-                // If message already exists (from optimistic send), replace it with confirmed one; otherwise append
-                val existing = _messages.value.toMutableList()
-                val idx = existing.indexOfFirst { it.id == msg.id || (it.isOwn && it.content == msg.content && it.id.startsWith("msg_")) }
-                if (idx >= 0) {
-                    val old = existing[idx]
-                    val higherStatus = when {
-                        old.status == com.hushroom.app.data.local.entity.MessageStatus.READ || msg.status == com.hushroom.app.data.local.entity.MessageStatus.READ -> com.hushroom.app.data.local.entity.MessageStatus.READ
-                        old.status == com.hushroom.app.data.local.entity.MessageStatus.DELIVERED || msg.status == com.hushroom.app.data.local.entity.MessageStatus.DELIVERED -> com.hushroom.app.data.local.entity.MessageStatus.DELIVERED
-                        else -> msg.status
+            if (isForCurrentGroup(msg.groupId)) {
+                serviceScope.launch {
+                    // If message already exists (from optimistic send), replace it with confirmed one; otherwise append
+                    val existing = _messages.value.toMutableList()
+                    val idx = existing.indexOfFirst { it.id == msg.id || (it.isOwn && it.content == msg.content && it.id.startsWith("msg_")) }
+                    if (idx >= 0) {
+                        val old = existing[idx]
+                        val higherStatus = when {
+                            old.status == com.hushroom.app.data.local.entity.MessageStatus.READ || msg.status == com.hushroom.app.data.local.entity.MessageStatus.READ -> com.hushroom.app.data.local.entity.MessageStatus.READ
+                            old.status == com.hushroom.app.data.local.entity.MessageStatus.DELIVERED || msg.status == com.hushroom.app.data.local.entity.MessageStatus.DELIVERED -> com.hushroom.app.data.local.entity.MessageStatus.DELIVERED
+                            else -> msg.status
+                        }
+                        existing[idx] = msg.copy(
+                            status = higherStatus,
+                            deliveredCount = maxOf(old.deliveredCount, msg.deliveredCount),
+                            readCount = maxOf(old.readCount, msg.readCount)
+                        )
+                    } else {
+                        existing.add(msg)
                     }
-                    existing[idx] = msg.copy(
-                        status = higherStatus,
-                        deliveredCount = maxOf(old.deliveredCount, msg.deliveredCount),
-                        readCount = maxOf(old.readCount, msg.readCount)
-                    )
-                } else {
-                    existing.add(msg)
+                    _messages.value = existing
                 }
-                _messages.value = existing
             }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to parse NEW_MESSAGE", e)

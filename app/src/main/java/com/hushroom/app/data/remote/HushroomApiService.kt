@@ -213,6 +213,12 @@ interface HushroomApiService {
     suspend fun leaveMoment(
         @Path("momentId") momentId: String
     ): Response<Map<String, Any>>
+
+    @GET("api/v1/groups")
+    suspend fun getUserGroups(
+        @Query("page") page: Int = 1,
+        @Query("limit") limit: Int = 50
+    ): Response<List<com.hushroom.app.data.model.ServerGroupDto>>
 }
 
 suspend fun HushroomApiService.performCancelFriendRequest(targetUserId: String): Response<Map<String, Any>> {
