@@ -130,14 +130,7 @@ fun CallOverlayScreen() {
                         )
                     }
 
-                    CallStatus.CONNECTING -> {
-                        ConnectingCallContent(
-                            title = currentSession.title,
-                            onCut = { callManager.endCall() }
-                        )
-                    }
-
-                    CallStatus.CONNECTED -> {
+                    CallStatus.CONNECTING, CallStatus.CONNECTED -> {
                         ActiveCallContent(
                             title = currentSession.title,
                             durationSeconds = currentSession.durationSeconds,
@@ -433,6 +426,11 @@ fun ActiveCallContent(
     val seconds = durationSeconds % 60
     val formattedTimer = String.format("%02d:%02d", minutes, seconds)
     val connectedCount = participants.count { it.status == ParticipantStatus.CONNECTED }
+    val subtitleText = when {
+        durationSeconds > 0 -> "$formattedTimer • $connectedCount Connected"
+        connectedCount > 0 -> "Connected • Setting up audio..."
+        else -> "Connecting..."
+    }
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -451,7 +449,7 @@ fun ActiveCallContent(
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "$formattedTimer • $connectedCount Connected",
+                text = subtitleText,
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.tertiary,
                 fontWeight = FontWeight.Bold
@@ -554,11 +552,18 @@ fun ActiveCallContent(
 
 @Composable
 fun ParticipantRowItem(participant: CallParticipant) {
+    val statusText = when (participant.status) {
+        ParticipantStatus.CONNECTED -> "Connected"
+        ParticipantStatus.RECONNECTING -> "Reconnecting..."
+        ParticipantStatus.CONNECTING, ParticipantStatus.ACCEPTED, ParticipantStatus.RINGING, ParticipantStatus.INVITED, ParticipantStatus.DELIVERED -> "Connecting..."
+        ParticipantStatus.LEFT, ParticipantStatus.DECLINED, ParticipantStatus.MISSED, ParticipantStatus.FAILED -> "Disconnected"
+    }
+
     val statusColor = when (participant.status) {
         ParticipantStatus.CONNECTED -> MaterialTheme.colorScheme.tertiary
-        ParticipantStatus.CONNECTING, ParticipantStatus.RINGING -> MaterialTheme.colorScheme.secondary
         ParticipantStatus.RECONNECTING -> MaterialTheme.colorScheme.error
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
+        ParticipantStatus.LEFT, ParticipantStatus.DECLINED, ParticipantStatus.FAILED -> MaterialTheme.colorScheme.error
+        else -> MaterialTheme.colorScheme.secondary
     }
 
     Card(
@@ -598,7 +603,7 @@ fun ParticipantRowItem(participant: CallParticipant) {
             }
 
             Text(
-                text = participant.status.name,
+                text = statusText,
                 style = MaterialTheme.typography.labelSmall,
                 color = statusColor,
                 fontWeight = FontWeight.Bold
