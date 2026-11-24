@@ -538,8 +538,13 @@ class AudioCallManager(
 
     private fun addOrUpdateParticipant(userId: String, name: String, status: ParticipantStatus) {
         val current = _callSession.value ?: return
+        val currentUserId = sessionManager.currentUser?.id ?: ""
         val updated = current.participants.toMutableList()
-        val index = updated.indexOfFirst { it.id == userId }
+
+        val index = updated.indexOfFirst {
+            it.id == userId || (!current.isGroup && it.id != currentUserId)
+        }
+
         val participant = CallParticipant(
             id = userId,
             name = if (name.isNotEmpty()) name else (updated.getOrNull(index)?.name ?: "Participant"),
@@ -557,6 +562,7 @@ class AudioCallManager(
 
     private fun updateParticipantStatus(userId: String, status: ParticipantStatus) {
         val current = _callSession.value ?: return
+        val currentUserId = sessionManager.currentUser?.id ?: ""
 
         if (status == ParticipantStatus.CONNECTED || status == ParticipantStatus.ACCEPTED) {
             participantDisconnectJobs[userId]?.cancel()
@@ -565,15 +571,15 @@ class AudioCallManager(
             roomDisconnectJob = null
         }
 
-        val updated = current.participants.map { participant ->
-            if (participant.id == userId) {
-                participant.copy(status = status)
-            } else {
-                participant
-            }
-        }.toMutableList()
+        val updated = current.participants.toMutableList()
+        val index = updated.indexOfFirst {
+            it.id == userId || (!current.isGroup && it.id != currentUserId)
+        }
 
-        if (userId.isNotEmpty() && updated.none { it.id == userId }) {
+        if (index >= 0) {
+            val existing = updated[index]
+            updated[index] = existing.copy(id = userId, status = status)
+        } else if (userId.isNotEmpty()) {
             updated.add(CallParticipant(id = userId, name = "Participant", status = status))
         }
 
@@ -589,20 +595,30 @@ class AudioCallManager(
         val otherParticipants = participants.filter { it.id != currentUserId }
 
         if (!current.isGroup) {
-            if (otherParticipants.isNotEmpty() && otherParticipants.any {
+            val isOtherActive = otherParticipants.any {
+                it.status == ParticipantStatus.CONNECTED ||
+                it.status == ParticipantStatus.CONNECTING ||
+                it.status == ParticipantStatus.RECONNECTING ||
+                it.status == ParticipantStatus.ACCEPTED
+            }
+            val isOtherEnded = otherParticipants.any {
                 it.status == ParticipantStatus.LEFT ||
                 it.status == ParticipantStatus.DECLINED ||
                 it.status == ParticipantStatus.FAILED
-            }) {
-                Log.d(TAG, "Auto-ending 1-on-1 call because other participant status is ${otherParticipants.firstOrNull()?.status}")
+            }
+
+            if (!isOtherActive && isOtherEnded) {
+                Log.d(TAG, "Auto-ending 1-on-1 call because remote participant is disconnected")
                 endCall()
             }
         } else {
-            if (otherParticipants.isNotEmpty() && otherParticipants.all {
-                it.status == ParticipantStatus.LEFT ||
-                it.status == ParticipantStatus.DECLINED ||
-                it.status == ParticipantStatus.FAILED
-            }) {
+            val hasActiveOthers = otherParticipants.any {
+                it.status == ParticipantStatus.CONNECTED ||
+                it.status == ParticipantStatus.CONNECTING ||
+                it.status == ParticipantStatus.RECONNECTING ||
+                it.status == ParticipantStatus.ACCEPTED
+            }
+            if (otherParticipants.isNotEmpty() && !hasActiveOthers) {
                 Log.d(TAG, "Auto-ending group call because all other participants left/declined/failed")
                 endCall()
             }
