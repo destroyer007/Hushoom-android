@@ -373,6 +373,8 @@ class AudioCallManager(
         scope.launch(Dispatchers.IO) {
             try {
                 audioRouteManager.setCallAudioMode()
+                val desiredRoute = _callSession.value?.audioRoute ?: AudioRoute.EARPIECE
+                audioRouteManager.setAudioRoute(desiredRoute)
 
                 val response = try {
                     apiService.getCallToken(CallTokenRequest(callId, roomName))
@@ -417,6 +419,7 @@ class AudioCallManager(
                 scope.launch(Dispatchers.Main) {
                     val current = _callSession.value
                     if (current != null && current.status != CallStatus.ENDED) {
+                        val activeRoute = current.audioRoute
                         _callSession.value = current.copy(
                             status = CallStatus.CONNECTED,
                             livekitUrl = livekitUrl,
@@ -425,6 +428,7 @@ class AudioCallManager(
                         val currentUserId = sessionManager.currentUser?.id ?: ""
                         updateParticipantStatus(currentUserId, ParticipantStatus.CONNECTED)
                         socketService.emitParticipantStatus(callId, ParticipantStatus.CONNECTED.name)
+                        audioRouteManager.setAudioRoute(activeRoute)
                         CallForegroundService.start(context, current.title, current.isMuted)
                         startTimer()
                     }
