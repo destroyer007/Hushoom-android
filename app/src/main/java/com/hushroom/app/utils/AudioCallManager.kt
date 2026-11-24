@@ -401,20 +401,21 @@ class AudioCallManager(
 
                 if (_callSession.value?.status == CallStatus.ENDED) return@launch
 
-                if (livekitRoom == null) {
-                    livekitRoom = LiveKit.create(context)
+                if (livekitRoom != null) {
+                    disconnectLiveKitRoom()
+                }
+                val room = LiveKit.create(context)
+                livekitRoom = room
+
+                if (_callSession.value?.status == CallStatus.ENDED) {
+                    room.disconnect()
+                    room.release()
+                    return@launch
                 }
 
-                livekitRoom?.let { r ->
-                    if (_callSession.value?.status == CallStatus.ENDED) {
-                        r.disconnect()
-                        r.release()
-                        return@launch
-                    }
-                    r.connect(livekitUrl, token)
-                    r.localParticipant.setMicrophoneEnabled(!(_callSession.value?.isMuted ?: false))
-                    listenToLiveKitRoomEvents(r)
-                }
+                room.connect(livekitUrl, token)
+                room.localParticipant.setMicrophoneEnabled(!(_callSession.value?.isMuted ?: false))
+                listenToLiveKitRoomEvents(room)
 
                 scope.launch(Dispatchers.Main) {
                     val current = _callSession.value

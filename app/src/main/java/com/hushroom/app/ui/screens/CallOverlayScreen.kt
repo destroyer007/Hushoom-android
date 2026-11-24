@@ -469,7 +469,10 @@ fun ActiveCallContent(
                     items = uniqueParticipants,
                     key = { "call_participant_${it.id}" }
                 ) { participant ->
-                    ParticipantRowItem(participant = participant)
+                    ParticipantRowItem(
+                        participant = participant,
+                        isCallActive = durationSeconds > 0
+                    )
                 }
             }
         }
@@ -551,18 +554,18 @@ fun ActiveCallContent(
 }
 
 @Composable
-fun ParticipantRowItem(participant: CallParticipant) {
+fun ParticipantRowItem(participant: CallParticipant, isCallActive: Boolean = false) {
     val statusText = when (participant.status) {
         ParticipantStatus.CONNECTED -> "Connected"
-        ParticipantStatus.RECONNECTING -> "Reconnecting..."
+        ParticipantStatus.RECONNECTING -> if (isCallActive) "Reconnecting..." else "Connecting..."
         ParticipantStatus.CONNECTING, ParticipantStatus.ACCEPTED, ParticipantStatus.RINGING, ParticipantStatus.INVITED, ParticipantStatus.DELIVERED -> "Connecting..."
-        ParticipantStatus.LEFT, ParticipantStatus.DECLINED, ParticipantStatus.MISSED, ParticipantStatus.FAILED -> "Disconnected"
+        ParticipantStatus.LEFT, ParticipantStatus.DECLINED, ParticipantStatus.MISSED, ParticipantStatus.FAILED -> if (isCallActive) "Disconnected" else "Connecting..."
     }
 
     val statusColor = when (participant.status) {
         ParticipantStatus.CONNECTED -> MaterialTheme.colorScheme.tertiary
-        ParticipantStatus.RECONNECTING -> MaterialTheme.colorScheme.error
-        ParticipantStatus.LEFT, ParticipantStatus.DECLINED, ParticipantStatus.FAILED -> MaterialTheme.colorScheme.error
+        ParticipantStatus.RECONNECTING -> MaterialTheme.colorScheme.secondary
+        ParticipantStatus.LEFT, ParticipantStatus.DECLINED, ParticipantStatus.FAILED -> if (isCallActive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary
         else -> MaterialTheme.colorScheme.secondary
     }
 
