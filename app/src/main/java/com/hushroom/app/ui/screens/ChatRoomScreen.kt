@@ -2,6 +2,7 @@ package com.hushroom.app.ui.screens
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -40,23 +41,21 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Done
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Error
-import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.Group
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Phone
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Timer
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -70,6 +69,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -77,33 +77,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import coil.compose.AsyncImage
 import com.hushroom.app.HushroomApp
 import com.hushroom.app.data.local.entity.MessageStatus
 import com.hushroom.app.data.model.ChatMessage
-import com.hushroom.app.ui.theme.ErrorNeon
-import com.hushroom.app.ui.theme.OnPrimary
-import com.hushroom.app.ui.theme.OnSurface
-import com.hushroom.app.ui.theme.OnSurfaceVariant
-import com.hushroom.app.ui.theme.OutlineColor
-import com.hushroom.app.ui.theme.PrimaryContainer
-import com.hushroom.app.ui.theme.PrimaryElectricPurple
-import com.hushroom.app.ui.theme.SecondaryCyan
+import com.hushroom.app.data.model.SelectedMediaItem
+import com.hushroom.app.ui.components.MediaViewerDialog
 import com.hushroom.app.ui.theme.SurfaceBackground
-import com.hushroom.app.ui.theme.SurfaceContainer
-import com.hushroom.app.ui.theme.SurfaceContainerHigh
-import com.hushroom.app.ui.theme.SurfaceContainerLowest
-import com.hushroom.app.ui.theme.TertiaryNeonGreen
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -118,14 +107,66 @@ fun ChatRoomScreen(
 ) {
     val app = HushroomApp.instance
     val apiService = app.apiClient.apiService
+    val mediaRepository = app.mediaRepository
     val socketService = app.socketService
     val messages by socketService.messages.collectAsState()
     val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
 
     var inputText by remember { mutableStateOf("") }
     var targetFriendId by remember { mutableStateOf<String?>(null) }
 
+    var selectedMediaItem by remember { mutableStateOf<SelectedMediaItem?>(null) }
+    var isUploading by remember { mutableStateOf(false) }
+    var uploadProgress by remember { mutableFloatStateOf(0f) }
+
+    var viewerMediaUrl by remember { mutableStateOf<String?>(null) }
+    var viewerIsVideo by remember { mutableStateOf(false) }
+    var viewerThumbUrl by remember { mutableStateOf<String?>(null) }
+
+    DisposableEffect(momentId) {
+        app.mediaDownloadManager.setActiveGroup(momentId)
+        onDispose {
+            app.mediaDownloadManager.setActiveGroup(null)
+        }
+    }
+
+    LaunchedEffect(messages, momentId) {
+        messages.forEach { msg ->
+            if (!msg.mediaId.isNullOrEmpty()) {
+                app.mediaDownloadManager.enqueueDownload(
+                    mediaId = msg.mediaId,
+                    groupId = momentId,
+                    priority = com.hushroom.app.data.manager.DownloadPriority.P0_ACTIVE_CHAT
+                )
+            }
+        }
+    }
+
+    LaunchedEffect(listState.isScrollInProgress) {
+        if (listState.isScrollInProgress && viewerMediaUrl != null) {
+            viewerMediaUrl = null
+            viewerThumbUrl = null
+        }
+    }
+
     val context = LocalContext.current
+
+    val mediaPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            scope.launch {
+                val inspected = mediaRepository.inspectMediaItem(uri)
+                if (inspected != null) {
+                    selectedMediaItem = inspected
+                } else {
+                    Toast.makeText(context, "Unable to load media file", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { isGranted ->
@@ -155,7 +196,6 @@ fun ChatRoomScreen(
         }
     }
 
-    // Join room on launch, leave on exit
     DisposableEffect(momentId) {
         socketService.joinGroup(momentId)
         onDispose {
@@ -163,7 +203,6 @@ fun ChatRoomScreen(
         }
     }
 
-    // Auto-scroll to latest message & emit read receipts for incoming messages
     LaunchedEffect(messages.size, messages) {
         if (messages.isNotEmpty()) {
             listState.animateScrollToItem(messages.size - 1)
@@ -187,10 +226,48 @@ fun ChatRoomScreen(
 
     val handleSend = {
         val text = inputText.trim()
-        if (text.isNotEmpty()) {
+        val media = selectedMediaItem
+
+        if (media != null) {
+            scope.launch {
+                isUploading = true
+                uploadProgress = 0.1f
+                val uploadedMediaId = mediaRepository.uploadMedia(
+                    momentId = momentId,
+                    mediaItem = media,
+                    onProgress = { p -> uploadProgress = p }
+                )
+                isUploading = false
+
+                if (uploadedMediaId != null) {
+                    val msgType = if (media.isVideo) "VIDEO" else "IMAGE"
+                    socketService.sendMessage(
+                        content = if (text.isNotEmpty()) text else if (media.isVideo) "📹 Video" else "📷 Photo",
+                        type = msgType,
+                        mediaId = uploadedMediaId
+                    )
+                    selectedMediaItem = null
+                    inputText = ""
+                } else {
+                    Toast.makeText(context, "Media upload failed. Please try again.", Toast.LENGTH_SHORT).show()
+                }
+            }
+        } else if (text.isNotEmpty()) {
             socketService.sendMessage(content = text)
             inputText = ""
         }
+    }
+
+    if (viewerMediaUrl != null) {
+        MediaViewerDialog(
+            mediaUrl = viewerMediaUrl!!,
+            thumbnailUrl = viewerThumbUrl,
+            isVideo = viewerIsVideo,
+            onDismiss = {
+                viewerMediaUrl = null
+                viewerThumbUrl = null
+            }
+        )
     }
 
     Scaffold(
@@ -263,12 +340,27 @@ fun ChatRoomScreen(
             )
         },
         bottomBar = {
-            ChatInputBar(
-                text = inputText,
-                onTextChange = { inputText = it },
-                onSend = { handleSend() },
-                modifier = Modifier.imePadding()
-            )
+            Column(modifier = Modifier.imePadding()) {
+                if (selectedMediaItem != null) {
+                    SelectedMediaPreviewBar(
+                        mediaItem = selectedMediaItem!!,
+                        isUploading = isUploading,
+                        uploadProgress = uploadProgress,
+                        onClear = { if (!isUploading) selectedMediaItem = null }
+                    )
+                }
+
+                ChatInputBar(
+                    text = inputText,
+                    onTextChange = { inputText = it },
+                    onAttachClick = {
+                        if (!isUploading) mediaPickerLauncher.launch("*/*")
+                    },
+                    onSend = { handleSend() },
+                    isUploading = isUploading,
+                    hasSelectedMedia = selectedMediaItem != null
+                )
+            }
         }
     ) { paddingValues ->
         Column(
@@ -276,7 +368,6 @@ fun ChatRoomScreen(
                 .fillMaxSize()
                 .padding(paddingValues)
         ) {
-            // Disappearing info hint
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -285,14 +376,13 @@ fun ChatRoomScreen(
                 shape = RoundedCornerShape(10.dp)
             ) {
                 Text(
-                    text = "🔒 Ephemeral Room: Messages automatically blur & fade before being deleted.",
+                    text = "🔒 Ephemeral Room: Messages & media automatically blur & fade before deletion.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 11.sp,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                 )
             }
 
-            // Messages List
             if (messages.isEmpty()) {
                 Box(
                     modifier = Modifier
@@ -314,7 +404,7 @@ fun ChatRoomScreen(
                             fontSize = 14.sp
                         )
                         Text(
-                            "Send a message to start disappearing conversation",
+                            "Send a message or media to start disappearing conversation",
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                             fontSize = 12.sp
                         )
@@ -341,10 +431,101 @@ fun ChatRoomScreen(
                         ) {
                             MessageBubble(
                                 message = message,
-                                showSenderName = showSenderName
+                                showSenderName = showSenderName,
+                                onMediaClick = { url, isVideo, thumbUrl ->
+                                    viewerMediaUrl = url
+                                    viewerIsVideo = isVideo
+                                    viewerThumbUrl = thumbUrl
+                                }
                             )
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun SelectedMediaPreviewBar(
+    mediaItem: SelectedMediaItem,
+    isUploading: Boolean,
+    uploadProgress: Float,
+    onClear: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        shape = RoundedCornerShape(12.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(52.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color.Black)
+            ) {
+                AsyncImage(
+                    model = mediaItem.uri,
+                    contentDescription = "Selected Media Preview",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+                if (mediaItem.isVideo) {
+                    Icon(
+                        Icons.Default.PlayArrow,
+                        contentDescription = "Video",
+                        tint = Color.White,
+                        modifier = Modifier
+                            .size(24.dp)
+                            .align(Alignment.Center)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.width(12.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = mediaItem.fileName,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+                Text(
+                    text = if (mediaItem.isVideo) "Video • ${(mediaItem.sizeBytes / 1024)} KB" else "Photo • ${(mediaItem.sizeBytes / 1024)} KB",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                )
+
+                if (isUploading) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    LinearProgressIndicator(
+                        progress = { uploadProgress },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                    )
+                }
+            }
+
+            if (!isUploading) {
+                IconButton(onClick = onClear, modifier = Modifier.size(32.dp)) {
+                    Icon(
+                        Icons.Default.Close,
+                        contentDescription = "Remove Media",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
             }
         }
@@ -373,9 +554,60 @@ private fun shouldShowSenderName(messages: List<ChatMessage>, index: Int): Boole
 @Composable
 fun MessageBubble(
     message: ChatMessage,
-    showSenderName: Boolean = false
+    showSenderName: Boolean = false,
+    onMediaClick: (url: String, isVideo: Boolean, thumbUrl: String?) -> Unit = { _, _, _ -> }
 ) {
     val isOwn = message.isOwn
+    val app = HushroomApp.instance
+
+    val isMediaMessage = message.type == "IMAGE" || message.type == "VIDEO" || !message.mediaId.isNullOrEmpty()
+    val isVideo = message.type == "VIDEO"
+    val mediaId = message.mediaId ?: ""
+
+    val cachedFiles by app.mediaDownloadManager.cachedFiles.collectAsState()
+    val cachedThumbnails by app.mediaDownloadManager.cachedThumbnails.collectAsState()
+    val downloadProgressMap by app.mediaDownloadManager.downloadProgress.collectAsState()
+
+    val localFile = cachedFiles[mediaId]
+    val localThumbFile = cachedThumbnails[mediaId] ?: app.mediaDownloadManager.getThumbnailFile(mediaId)
+    val downloadProgress = downloadProgressMap[mediaId] ?: 0f
+    val isDownloaded = localFile != null && localFile.exists()
+
+    var mediaDownloadUrl by remember { mutableStateOf<String?>(null) }
+    var isFetchingMedia by remember { mutableStateOf(false) }
+
+    LaunchedEffect(message.mediaId) {
+        if (!message.mediaId.isNullOrEmpty()) {
+            app.mediaDownloadManager.enqueueDownload(
+                mediaId = message.mediaId,
+                groupId = message.groupId,
+                priority = com.hushroom.app.data.manager.DownloadPriority.P0_ACTIVE_CHAT
+            )
+            isFetchingMedia = true
+            val res = app.mediaRepository.getDownloadUrl(message.mediaId, isThumb = false)
+            mediaDownloadUrl = res?.url ?: res?.thumbUrl
+            isFetchingMedia = false
+        }
+    }
+
+    val displayModel: Any? = when {
+        isVideo && localThumbFile != null && localThumbFile.exists() -> localThumbFile.absolutePath
+        localFile != null && localFile.exists() -> localFile.absolutePath
+        !mediaDownloadUrl.isNullOrBlank() -> mediaDownloadUrl
+        else -> null
+    }
+
+    val fullMediaUrl: String? = when {
+        localFile != null && localFile.exists() -> localFile.absolutePath
+        !mediaDownloadUrl.isNullOrBlank() -> mediaDownloadUrl
+        else -> null
+    }
+
+    val thumbMediaUrl: String? = when {
+        localThumbFile != null && localThumbFile.exists() -> localThumbFile.absolutePath
+        !mediaDownloadUrl.isNullOrBlank() -> mediaDownloadUrl
+        else -> null
+    }
 
     val infiniteTransition = rememberInfiniteTransition(label = "pulse")
     val fadingAlpha by infiniteTransition.animateFloat(
@@ -388,7 +620,6 @@ fun MessageBubble(
         label = "fadingAlpha"
     )
 
-    // Smooth translucency effect: original message becomes increasingly translucent in its final 15 seconds
     val fadeProgress = if (message.remainingSeconds <= 15) {
         (message.remainingSeconds.toFloat() / 15f).coerceIn(0.1f, 1.0f)
     } else {
@@ -401,7 +632,6 @@ fun MessageBubble(
             .graphicsLayer { alpha = fadeProgress },
         horizontalAlignment = if (isOwn) Alignment.End else Alignment.Start
     ) {
-        // Sender Name if received message in group chat
         if (!isOwn && showSenderName) {
             Text(
                 text = if (message.isAnonymous) "Someone" else message.senderName,
@@ -445,37 +675,115 @@ fun MessageBubble(
                 .padding(horizontal = 14.dp, vertical = 10.dp)
         ) {
             Column {
-                Text(
-                    text = message.content,
-                    color = if (isOwn) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                    fontSize = 15.sp,
-                    lineHeight = 21.sp
-                )
+                if (isMediaMessage) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(180.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color.Black.copy(alpha = 0.3f))
+                            .clickable {
+                                fullMediaUrl?.let { url ->
+                                    onMediaClick(url, isVideo, thumbMediaUrl)
+                                }
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (displayModel != null) {
+                            AsyncImage(
+                                model = displayModel,
+                                contentDescription = "Media Attachment",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .then(
+                                        if (message.isBlurred || (!isDownloaded && downloadProgress < 1.0f)) {
+                                            Modifier.blur(16.dp)
+                                        } else {
+                                            Modifier
+                                        }
+                                    )
+                            )
+
+                            if (!isDownloaded && downloadProgress > 0f && downloadProgress < 1.0f) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .background(Color.Black.copy(alpha = 0.6f), CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    CircularProgressIndicator(
+                                        progress = { downloadProgress },
+                                        color = Color.White,
+                                        strokeWidth = 3.dp,
+                                        modifier = Modifier.size(32.dp)
+                                    )
+                                }
+                            } else if (isVideo) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .background(Color.Black.copy(alpha = 0.6f), CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        Icons.Default.PlayArrow,
+                                        contentDescription = "Play Video",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(28.dp)
+                                    )
+                                }
+                            }
+                        } else if (isFetchingMedia) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(32.dp),
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                        } else {
+                            Text(
+                                "Loading Media...",
+                                fontSize = 12.sp,
+                                color = Color.White.copy(alpha = 0.7f)
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                }
+
+                if (message.content.isNotEmpty() && (!isMediaMessage || (message.content != "📷 Photo" && message.content != "📹 Video"))) {
+                    Text(
+                        text = message.content,
+                        color = if (isOwn) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                        fontSize = 15.sp,
+                        lineHeight = 21.sp
+                    )
+                }
+
                 if (isOwn) {
                     Spacer(modifier = Modifier.height(4.dp))
                     Row(
                         modifier = Modifier.align(Alignment.End),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        val isRead = message.status == MessageStatus.READ || 
-                            (message.recipientCount > 0 && message.readCount >= message.recipientCount) ||
-                            (message.recipientCount == 0 && message.readCount > 0)
-                        val isDelivered = message.status == MessageStatus.DELIVERED || 
-                            message.deliveredCount > 0 ||
-                            isRead
+                        val isRead = message.status == MessageStatus.READ ||
+                                (message.recipientCount > 0 && message.readCount >= message.recipientCount) ||
+                                (message.recipientCount == 0 && message.readCount > 0)
+                        val isDelivered = message.status == MessageStatus.DELIVERED ||
+                                message.deliveredCount > 0 ||
+                                isRead
                         val isSent = message.status == MessageStatus.SENT || isDelivered
 
                         val icon = when {
-                            isRead || isDelivered -> Icons.Default.DoneAll // Double tick for Delivered or Read
-                            isSent -> Icons.Default.Done                   // Single tick for Sent
+                            isRead || isDelivered -> Icons.Default.DoneAll
+                            isSent -> Icons.Default.Done
                             message.status == MessageStatus.FAILED -> Icons.Default.Error
-                            else -> Icons.Default.Timer                    // Sending / Pending
+                            else -> Icons.Default.Timer
                         }
 
                         val tint = when {
-                            isRead -> Color(0xFF34B7F1) // Bright blue double tick for Read
-                            isDelivered -> MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.8f) // Grey double tick for Delivered
-                            isSent -> MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.65f) // Grey single tick for Sent
+                            isRead -> Color(0xFF34B7F1)
+                            isDelivered -> MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.8f)
+                            isSent -> MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.65f)
                             message.status == MessageStatus.FAILED -> MaterialTheme.colorScheme.error
                             else -> MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.5f)
                         }
@@ -505,7 +813,10 @@ fun MessageBubble(
 fun ChatInputBar(
     text: String,
     onTextChange: (String) -> Unit,
+    onAttachClick: () -> Unit,
     onSend: () -> Unit,
+    isUploading: Boolean = false,
+    hasSelectedMedia: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     Surface(
@@ -516,17 +827,31 @@ fun ChatInputBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .padding(horizontal = 10.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Input Box
+            IconButton(
+                onClick = onAttachClick,
+                enabled = !isUploading,
+                modifier = Modifier.size(40.dp)
+            ) {
+                Icon(
+                    Icons.Default.AttachFile,
+                    contentDescription = "Attach Media",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.width(6.dp))
+
             OutlinedTextField(
                 value = text,
                 onValueChange = onTextChange,
                 modifier = Modifier.weight(1f),
                 placeholder = {
                     Text(
-                        "Type an ephemeral message...",
+                        if (hasSelectedMedia) "Add caption..." else "Type an ephemeral message...",
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                         fontSize = 14.sp
                     )
@@ -543,24 +868,31 @@ fun ChatInputBar(
                 maxLines = 4
             )
 
-            Spacer(modifier = Modifier.width(10.dp))
+            Spacer(modifier = Modifier.width(8.dp))
 
-            // Send Button
             IconButton(
                 onClick = onSend,
-                enabled = text.trim().isNotEmpty(),
+                enabled = !isUploading && (hasSelectedMedia || text.trim().isNotEmpty()),
                 colors = IconButtonDefaults.iconButtonColors(
                     containerColor = MaterialTheme.colorScheme.primary,
                     disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant
                 ),
                 modifier = Modifier.size(46.dp)
             ) {
-                Icon(
-                    Icons.AutoMirrored.Filled.Send,
-                    contentDescription = "Send",
-                    tint = if (text.trim().isNotEmpty()) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp)
-                )
+                if (isUploading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        strokeWidth = 2.dp
+                    )
+                } else {
+                    Icon(
+                        Icons.AutoMirrored.Filled.Send,
+                        contentDescription = "Send",
+                        tint = if (hasSelectedMedia || text.trim().isNotEmpty()) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
         }
     }

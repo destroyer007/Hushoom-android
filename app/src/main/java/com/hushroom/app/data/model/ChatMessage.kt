@@ -41,5 +41,12 @@ data class ChatMessage(
     val status: MessageStatus = MessageStatus.SENT,
     val deliveredCount: Int = 0,
     val readCount: Int = 0,
-    val recipientCount: Int = 0
+    val recipientCount: Int = 0,
+    val mediaMeta: MediaMetaDto? = null,
+    val mediaId: String? = null,
+    val mediaUrl: String? = null,
+    val thumbUrl: String? = null,
+    val mediaWidthPx: Int = 0,
+    val mediaHeightPx: Int = 0,
+    val mediaDurationSeconds: Double = 0.0
 )

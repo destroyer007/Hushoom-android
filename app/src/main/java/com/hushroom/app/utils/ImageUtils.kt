@@ -57,7 +57,7 @@ object ImageUtils {
             val baseHttpUrl = baseUrl.toHttpUrlOrNull() ?: return rawUrl
             val rawHttpUrl = rawUrl.toHttpUrlOrNull() ?: return rawUrl
             val host = rawHttpUrl.host
-            if (host == "localhost" || host == "127.0.0.1" || host == "minio") {
+            if (host == "localhost" || host == "127.0.0.1" || host == "minio" || host != baseHttpUrl.host) {
                 rawHttpUrl.newBuilder()
                     .host(baseHttpUrl.host)
                     .build()

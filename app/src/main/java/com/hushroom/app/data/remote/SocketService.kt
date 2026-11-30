@@ -193,6 +193,25 @@ class SocketService(
                     handleMessageDelete(raw)
                 }
 
+                on("MEDIA_PROCESSED") { args ->
+                    val raw = args.firstOrNull() as? JSONObject ?: return@on
+                    val mediaId = raw.optString("mediaId")
+                    val widthPx = raw.optInt("widthPx", 0)
+                    val heightPx = raw.optInt("heightPx", 0)
+                    if (mediaId.isNotEmpty()) {
+                        serviceScope.launch {
+                            _messages.value = _messages.value.map { msg ->
+                                if (msg.mediaId == mediaId) {
+                                    msg.copy(
+                                        mediaWidthPx = if (widthPx > 0) widthPx else msg.mediaWidthPx,
+                                        mediaHeightPx = if (heightPx > 0) heightPx else msg.mediaHeightPx
+                                    )
+                                } else msg
+                            }
+                        }
+                    }
+                }
+
                 on("GROUP_LIVE_COUNT") { args ->
                     val raw = args.firstOrNull() as? JSONObject ?: return@on
                     val groupId = raw.optString("groupId")
@@ -381,7 +400,12 @@ class SocketService(
         _messages.value = emptyList()
     }
 
-    fun sendMessage(content: String, isAnonymous: Boolean = false) {
+    fun sendMessage(
+        content: String,
+        isAnonymous: Boolean = false,
+        type: String = "TEXT",
+        mediaId: String? = null
+    ) {
         val groupId = currentGroupId ?: return
         val currentUserId = sessionManager.currentUser?.id
         val senderName = if (isAnonymous) "Someone" else (sessionManager.currentUser?.name ?: "Me")
@@ -397,7 +421,9 @@ class SocketService(
             isAnonymous = isAnonymous,
             createdAt = formatCurrentTime(),
             expireAt = null,
-            remainingSeconds = 50
+            remainingSeconds = 50,
+            type = type,
+            mediaId = mediaId
         )
 
         // Optimistically show message immediately in UI
@@ -408,8 +434,9 @@ class SocketService(
             val payload = JSONObject().apply {
                 put("groupId", groupId)
                 put("content", content)
-                put("type", "TEXT")
+                put("type", type)
                 put("isAnonymous", isAnonymous)
+                if (!mediaId.isNullOrEmpty()) put("mediaId", mediaId)
             }
             socket?.emit("SEND_MESSAGE", payload)
             Log.d(TAG, "SEND_MESSAGE emitted: $payload")
@@ -423,6 +450,7 @@ class SocketService(
         type: String = "TEXT",
         isAnonymous: Boolean = false,
         expireAt: String? = null,
+        mediaId: String? = null,
         onAck: (ServerAckData?, String?) -> Unit
     ) {
         if (socket?.connected() != true) {
@@ -437,6 +465,7 @@ class SocketService(
             put("type", type)
             put("isAnonymous", isAnonymous)
             if (!expireAt.isNullOrEmpty()) put("expireAt", expireAt)
+            if (!mediaId.isNullOrEmpty()) put("mediaId", mediaId)
         }
 
         socket?.emit("SEND_MESSAGE", payload, io.socket.client.Ack { args ->
@@ -781,6 +810,19 @@ class SocketService(
             else -> com.hushroom.app.data.local.entity.MessageStatus.SENT
         }
 
+        var mediaId: String? = null
+        var mediaWidthPx = 0
+        var mediaHeightPx = 0
+        var mediaDurationSeconds = 0.0
+
+        val mediaObj = json.optJSONObject("mediaMeta")
+        if (mediaObj != null) {
+            mediaId = if (mediaObj.has("mediaId")) mediaObj.optString("mediaId") else null
+            mediaWidthPx = mediaObj.optInt("widthPx", 0)
+            mediaHeightPx = mediaObj.optInt("heightPx", 0)
+            mediaDurationSeconds = mediaObj.optDouble("durationSeconds", 0.0)
+        }
+
         return ChatMessage(
             id = id,
             groupId = groupId,
@@ -800,7 +842,11 @@ class SocketService(
             status = status,
             deliveredCount = deliveredCount,
             readCount = readCount,
-            recipientCount = recipientCount
+            recipientCount = recipientCount,
+            mediaId = mediaId,
+            mediaWidthPx = mediaWidthPx,
+            mediaHeightPx = mediaHeightPx,
+            mediaDurationSeconds = mediaDurationSeconds
         )
     }
 

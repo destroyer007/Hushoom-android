@@ -53,6 +53,7 @@ class AudioCallManager(
 
     private val participantDisconnectJobs = mutableMapOf<String, Job>()
     private var roomDisconnectJob: Job? = null
+    private var connectJob: Job? = null
 
     init {
         listenToSignaling()
@@ -182,11 +183,17 @@ class AudioCallManager(
                         )
                     }
 
+                    val displayTitle = if (!incoming.isGroup && incoming.callerName.isNotBlank()) {
+                        incoming.callerName
+                    } else {
+                        incoming.title
+                    }
+
                     _callSession.value = CallSession(
                         callId = incoming.callId,
                         roomName = incoming.callId,
                         targetId = resolvedTargetId,
-                        title = incoming.title,
+                        title = displayTitle,
                         isGroup = incoming.isGroup,
                         callerId = incoming.callerId,
                         callerName = incoming.callerName,
@@ -225,8 +232,10 @@ class AudioCallManager(
                 if (current != null && current.callId == accepted.callId) {
                     stopRingtone()
                     updateParticipantStatus(accepted.userId, ParticipantStatus.ACCEPTED)
-                    _callSession.value = _callSession.value?.copy(status = CallStatus.CONNECTING)
-                    connectToLiveKitRoom(current.callId, current.roomName)
+                    if (current.status != CallStatus.CONNECTING && current.status != CallStatus.CONNECTED) {
+                        _callSession.value = current.copy(status = CallStatus.CONNECTING)
+                        connectToLiveKitRoom(current.callId, current.roomName)
+                    }
                 }
             }
         }
@@ -330,6 +339,9 @@ class AudioCallManager(
         val current = _callSession.value ?: return
         if (current.status == CallStatus.ENDED) return
 
+        connectJob?.cancel()
+        connectJob = null
+
         participantDisconnectJobs.values.forEach { it.cancel() }
         participantDisconnectJobs.clear()
         roomDisconnectJob?.cancel()
@@ -370,7 +382,17 @@ class AudioCallManager(
     }
 
     private fun connectToLiveKitRoom(callId: String, roomName: String) {
-        scope.launch(Dispatchers.IO) {
+        val currentStatus = _callSession.value?.status
+        if (currentStatus == CallStatus.CONNECTED && livekitRoom != null) {
+            Log.d(TAG, "Already connected to LiveKit room $roomName")
+            return
+        }
+        if (connectJob?.isActive == true) {
+            Log.d(TAG, "LiveKit room connection already in progress for $roomName")
+            return
+        }
+
+        connectJob = scope.launch(Dispatchers.IO) {
             try {
                 audioRouteManager.setCallAudioMode()
                 val desiredRoute = _callSession.value?.audioRoute ?: AudioRoute.EARPIECE
@@ -379,6 +401,7 @@ class AudioCallManager(
                 val response = try {
                     apiService.getCallToken(CallTokenRequest(callId, roomName))
                 } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
                     Log.w(TAG, "Backend LiveKit token fetch failed; attempting fallback url", e)
                     null
                 }
@@ -399,7 +422,7 @@ class AudioCallManager(
                     return@launch
                 }
 
-                if (_callSession.value?.status == CallStatus.ENDED) return@launch
+                if (_callSession.value?.status == CallStatus.ENDED || _callSession.value?.status == CallStatus.FAILED) return@launch
 
                 if (livekitRoom != null) {
                     disconnectLiveKitRoom()
@@ -407,7 +430,7 @@ class AudioCallManager(
                 val room = LiveKit.create(context)
                 livekitRoom = room
 
-                if (_callSession.value?.status == CallStatus.ENDED) {
+                if (_callSession.value?.status == CallStatus.ENDED || _callSession.value?.status == CallStatus.FAILED) {
                     room.disconnect()
                     room.release()
                     return@launch
@@ -419,7 +442,7 @@ class AudioCallManager(
 
                 scope.launch(Dispatchers.Main) {
                     val current = _callSession.value
-                    if (current != null && current.status != CallStatus.ENDED) {
+                    if (current != null && current.status != CallStatus.ENDED && current.status != CallStatus.FAILED) {
                         val activeRoute = current.audioRoute
                         _callSession.value = current.copy(
                             status = CallStatus.CONNECTED,
@@ -435,6 +458,7 @@ class AudioCallManager(
                     }
                 }
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 Log.e(TAG, "Error connecting to LiveKit room", e)
                 scope.launch(Dispatchers.Main) {
                     _callSession.value = _callSession.value?.copy(status = CallStatus.FAILED)
@@ -583,7 +607,14 @@ class AudioCallManager(
 
         if (index >= 0) {
             val existing = updated[index]
-            updated[index] = existing.copy(id = userId, status = status)
+            val newStatus = if ((existing.status == ParticipantStatus.CONNECTED || existing.status == ParticipantStatus.CONNECTING) &&
+                (status == ParticipantStatus.ACCEPTED || status == ParticipantStatus.RINGING || status == ParticipantStatus.DELIVERED || status == ParticipantStatus.INVITED)
+            ) {
+                existing.status
+            } else {
+                status
+            }
+            updated[index] = existing.copy(id = userId, status = newStatus)
         } else if (userId.isNotEmpty()) {
             updated.add(CallParticipant(id = userId, name = "Participant", status = status))
         }

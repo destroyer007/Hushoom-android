@@ -14,8 +14,13 @@ class ApiClient(private val sessionManager: SessionManager) {
     private val dynamicHostInterceptor = Interceptor { chain ->
         var request = chain.request()
         val currentBaseUrl = sessionManager.baseUrl.toHttpUrlOrNull()
+        val requestUrl = request.url
 
-        if (currentBaseUrl != null) {
+        // Do NOT modify host/port or inject auth headers for direct S3 / MinIO presigned uploads
+        val isPresignedUpload = requestUrl.queryParameterNames.any { it.startsWith("X-Amz-") } ||
+                (currentBaseUrl != null && requestUrl.port != -1 && requestUrl.port != currentBaseUrl.port)
+
+        if (!isPresignedUpload && currentBaseUrl != null) {
             val newUrl = request.url.newBuilder()
                 .scheme(currentBaseUrl.scheme)
                 .host(currentBaseUrl.host)
@@ -25,12 +30,14 @@ class ApiClient(private val sessionManager: SessionManager) {
         }
 
         val builder = request.newBuilder()
-        sessionManager.token?.let { token ->
-            builder.header("Authorization", "Bearer $token")
-            builder.header("Cookie", "token=$token")
-        }
-        if (request.header("Content-Type") == null && request.body !is okhttp3.MultipartBody) {
-            builder.header("Content-Type", "application/json")
+        if (!isPresignedUpload) {
+            sessionManager.token?.let { token ->
+                builder.header("Authorization", "Bearer $token")
+                builder.header("Cookie", "token=$token")
+            }
+            if (request.header("Content-Type") == null && request.body !is okhttp3.MultipartBody) {
+                builder.header("Content-Type", "application/json")
+            }
         }
         chain.proceed(builder.build())
     }

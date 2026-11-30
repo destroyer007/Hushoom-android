@@ -3,8 +3,10 @@ package com.hushroom.app
 import android.app.Application
 import coil.ImageLoader
 import coil.ImageLoaderFactory
+import coil.decode.VideoFrameDecoder
 import coil.util.DebugLogger
 import com.hushroom.app.data.local.SessionManager
+import com.hushroom.app.data.manager.MediaDownloadManager
 import com.hushroom.app.data.remote.ApiClient
 import com.hushroom.app.data.remote.SocketService
 import com.hushroom.app.data.repository.ContactRepository
@@ -24,6 +26,12 @@ class HushroomApp : Application(), ImageLoaderFactory {
     lateinit var contactRepository: ContactRepository
         private set
 
+    lateinit var mediaRepository: com.hushroom.app.data.repository.MediaRepository
+        private set
+
+    lateinit var mediaDownloadManager: MediaDownloadManager
+        private set
+
     lateinit var audioCallManager: AudioCallManager
         private set
 
@@ -37,6 +45,8 @@ class HushroomApp : Application(), ImageLoaderFactory {
         apiClient = ApiClient(sessionManager)
         socketService = SocketService(sessionManager)
         contactRepository = ContactRepository(this, apiClient.apiService, sessionManager)
+        mediaRepository = com.hushroom.app.data.repository.MediaRepository(this, apiClient.apiService)
+        mediaDownloadManager = MediaDownloadManager(this, mediaRepository, sessionManager)
         audioCallManager = AudioCallManager(this, socketService, apiClient.apiService, sessionManager)
 
         // Connect socket on startup
@@ -45,6 +55,9 @@ class HushroomApp : Application(), ImageLoaderFactory {
 
     override fun newImageLoader(): ImageLoader {
         return ImageLoader.Builder(this)
+            .components {
+                add(VideoFrameDecoder.Factory())
+            }
             .logger(DebugLogger())
             .crossfade(true)
             .build()

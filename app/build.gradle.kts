@@ -1,11 +1,57 @@
 import java.util.Properties
+import java.net.NetworkInterface
+import java.net.Inet4Address
+
+fun getLocalHostIp(): String {
+    try {
+        val virtualRegex = Regex("wsl|veth|docker|hyper-v|virtual|vmnet|npcap|vpn|tailscale|loopback|pseudo", RegexOption.IGNORE_CASE)
+        val candidates = mutableListOf<Triple<String, String, Boolean>>() // name, ip, isVirtual
+
+        val interfaces = NetworkInterface.getNetworkInterfaces()
+        while (interfaces.hasMoreElements()) {
+            val netInterface = interfaces.nextElement()
+            if (netInterface.isLoopback || !netInterface.isUp) continue
+            val name = netInterface.name ?: ""
+            val displayName = netInterface.displayName ?: ""
+            val isVirtual = virtualRegex.containsMatchIn(name) || virtualRegex.containsMatchIn(displayName)
+
+            val addresses = netInterface.inetAddresses
+            while (addresses.hasMoreElements()) {
+                val addr = addresses.nextElement()
+                if (addr is Inet4Address && !addr.isLoopbackAddress) {
+                    candidates.add(Triple(name, addr.hostAddress, isVirtual))
+                }
+            }
+        }
+
+        // 1. Physical interface with 192.168.x.x
+        candidates.firstOrNull { !it.third && it.second.startsWith("192.168.") }?.let { return it.second }
+        // 2. Physical interface with 10.x.x.x
+        candidates.firstOrNull { !it.third && it.second.startsWith("10.") }?.let { return it.second }
+        // 3. Any 192.168.x.x interface
+        candidates.firstOrNull { it.second.startsWith("192.168.") }?.let { return it.second }
+        // 4. Any physical interface non-172
+        candidates.firstOrNull { !it.third && !it.second.startsWith("172.") }?.let { return it.second }
+        // 5. Any physical interface
+        candidates.firstOrNull { !it.third }?.let { return it.second }
+        // 6. Fallback first candidate
+        candidates.firstOrNull()?.let { return it.second }
+    } catch (_: Exception) {}
+    return "10.0.2.2"
+}
 
 val localProperties = Properties()
 val localPropertiesFile = rootProject.file("local.properties")
 if (localPropertiesFile.exists()) {
     localPropertiesFile.inputStream().use { localProperties.load(it) }
 }
-val baseUrlFromLocalProps = localProperties.getProperty("BASE_URL") ?: "http://192.168.1.4:8000"
+val configuredBaseUrl = localProperties.getProperty("BASE_URL")?.trim()
+val baseUrlFromLocalProps = when {
+    configuredBaseUrl.isNullOrEmpty() || configuredBaseUrl.equals("AUTO", ignoreCase = true) -> {
+        "http://${getLocalHostIp()}:8000"
+    }
+    else -> configuredBaseUrl
+}
 
 plugins {
     alias(libs.plugins.android.application)
@@ -78,6 +124,7 @@ dependencies {
     implementation(libs.okhttp.logging)
     implementation(libs.gson)
     implementation(libs.coil.compose)
+    implementation(libs.coil.video)
     implementation(libs.zxing.core)
 
     // Local Storage (Room) & Background Work (WorkManager)

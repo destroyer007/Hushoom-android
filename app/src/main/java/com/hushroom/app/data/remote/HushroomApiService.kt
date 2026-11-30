@@ -23,6 +23,7 @@ import com.hushroom.app.data.model.CallTokenRequest
 import com.hushroom.app.data.model.CallTokenResponse
 import com.hushroom.app.data.model.CallTokenApiResponse
 import okhttp3.MultipartBody
+import okhttp3.RequestBody
 import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.DELETE
@@ -34,6 +35,7 @@ import retrofit2.http.PUT
 import retrofit2.http.Part
 import retrofit2.http.Path
 import retrofit2.http.Query
+import retrofit2.http.Url
 
 interface HushroomApiService {
 
@@ -225,6 +227,28 @@ interface HushroomApiService {
         @Query("page") page: Int = 1,
         @Query("limit") limit: Int = 50
     ): Response<List<com.hushroom.app.data.model.ServerGroupDto>>
+
+    @POST("api/v1/media/prepare")
+    suspend fun prepareUpload(
+        @Body request: com.hushroom.app.data.model.PrepareUploadRequest
+    ): Response<com.hushroom.app.data.model.PrepareUploadResponse>
+
+    @POST("api/v1/media/confirm")
+    suspend fun confirmUpload(
+        @Body request: com.hushroom.app.data.model.ConfirmUploadRequest
+    ): Response<Map<String, Any>>
+
+    @GET("api/v1/media/{id}/download-url")
+    suspend fun getMediaDownloadUrl(
+        @Path("id") mediaId: String,
+        @Query("thumb") thumb: Boolean = false
+    ): Response<com.hushroom.app.data.model.MediaDownloadUrlResponse>
+
+    @PUT
+    suspend fun uploadToPresignedUrl(
+        @Url url: String,
+        @Body body: RequestBody
+    ): Response<Void>
 }
 
 suspend fun HushroomApiService.performCancelFriendRequest(targetUserId: String): Response<Map<String, Any>> {

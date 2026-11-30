@@ -70,5 +70,23 @@ data class MessageEntity(
     val createdAt: Long = System.currentTimeMillis(),
 
     @ColumnInfo(name = "expires_at")
-    val expiresAt: Long? = null
+    val expiresAt: Long? = null,
+
+    @ColumnInfo(name = "media_id")
+    val mediaId: String? = null,
+
+    @ColumnInfo(name = "media_url")
+    val mediaUrl: String? = null,
+
+    @ColumnInfo(name = "thumb_url")
+    val thumbUrl: String? = null,
+
+    @ColumnInfo(name = "media_width_px")
+    val mediaWidthPx: Int = 0,
+
+    @ColumnInfo(name = "media_height_px")
+    val mediaHeightPx: Int = 0,
+
+    @ColumnInfo(name = "media_duration_seconds")
+    val mediaDurationSeconds: Double = 0.0
 )

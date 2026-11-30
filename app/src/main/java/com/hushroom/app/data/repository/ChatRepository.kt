@@ -45,7 +45,8 @@ class ChatRepository(
         content: String,
         isAnonymous: Boolean = false,
         type: String = "TEXT",
-        expireAt: String? = null
+        expireAt: String? = null,
+        mediaId: String? = null
     ): MessageEntity {
         val clientMessageId = "msg_${UUID.randomUUID()}"
         val currentUser = sessionManager.currentUser
@@ -64,7 +65,8 @@ class ChatRepository(
             isOwn = true,
             status = MessageStatus.PENDING,
             seqNo = 0L,
-            createdAt = System.currentTimeMillis()
+            createdAt = System.currentTimeMillis(),
+            mediaId = mediaId
         )
 
         // 1. Optimistic local persistence in Room
@@ -78,7 +80,8 @@ class ChatRepository(
             content = content,
             type = type,
             isAnonymous = isAnonymous,
-            expireAt = expireAt
+            expireAt = expireAt,
+            mediaId = mediaId
         ) { ackData, error ->
             repositoryScope.launch {
                 if (ackData != null) {
