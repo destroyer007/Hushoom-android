@@ -43,6 +43,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Done
 import androidx.compose.material.icons.filled.DoneAll
@@ -92,8 +93,10 @@ import com.hushroom.app.HushroomApp
 import com.hushroom.app.data.local.entity.MessageStatus
 import com.hushroom.app.data.model.ChatMessage
 import com.hushroom.app.data.model.SelectedMediaItem
+import com.hushroom.app.ui.components.CustomGalleryPickerBottomSheet
 import com.hushroom.app.ui.components.MediaViewerDialog
 import com.hushroom.app.ui.theme.SurfaceBackground
+import com.hushroom.app.utils.ImageUtils
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -118,6 +121,8 @@ fun ChatRoomScreen(
     var targetFriendId by remember { mutableStateOf<String?>(null) }
 
     var selectedMediaItem by remember { mutableStateOf<SelectedMediaItem?>(null) }
+    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+    var showGalleryPicker by remember { mutableStateOf(false) }
     var isUploading by remember { mutableStateOf(false) }
     var uploadProgress by remember { mutableFloatStateOf(0f) }
 
@@ -180,6 +185,59 @@ fun ChatRoomScreen(
             )
         } else {
             Toast.makeText(context, "Microphone permission required for call", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val cameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { success ->
+        if (success && pendingCameraUri != null) {
+            val uri = pendingCameraUri!!
+            scope.launch {
+                val inspected = mediaRepository.inspectMediaItem(uri)
+                if (inspected != null) {
+                    selectedMediaItem = inspected
+                } else {
+                    Toast.makeText(context, "Unable to load camera photo", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { isGranted ->
+        if (isGranted) {
+            val uri = ImageUtils.createTempImageUri(context)
+            if (uri != null) {
+                pendingCameraUri = uri
+                cameraLauncher.launch(uri)
+            } else {
+                Toast.makeText(context, "Cannot open camera", Toast.LENGTH_SHORT).show()
+            }
+        } else {
+            Toast.makeText(context, "Camera permission required to take photos", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val handleCameraClick = {
+        if (!isUploading) {
+            val hasPermission = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.CAMERA
+            ) == PackageManager.PERMISSION_GRANTED
+
+            if (hasPermission) {
+                val uri = ImageUtils.createTempImageUri(context)
+                if (uri != null) {
+                    pendingCameraUri = uri
+                    cameraLauncher.launch(uri)
+                } else {
+                    Toast.makeText(context, "Cannot open camera", Toast.LENGTH_SHORT).show()
+                }
+            } else {
+                cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+            }
         }
     }
 
@@ -271,6 +329,25 @@ fun ChatRoomScreen(
         )
     }
 
+    if (showGalleryPicker) {
+        CustomGalleryPickerBottomSheet(
+            onDismiss = { showGalleryPicker = false },
+            onMediaSelected = { uri ->
+                scope.launch {
+                    val inspected = mediaRepository.inspectMediaItem(uri)
+                    if (inspected != null) {
+                        selectedMediaItem = inspected
+                    } else {
+                        Toast.makeText(context, "Unable to load media file", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            },
+            onOpenSystemPicker = {
+                if (!isUploading) mediaPickerLauncher.launch("*/*")
+            }
+        )
+    }
+
     Scaffold(
         containerColor = SurfaceBackground,
         topBar = {
@@ -355,8 +432,9 @@ fun ChatRoomScreen(
                     text = inputText,
                     onTextChange = { inputText = it },
                     onAttachClick = {
-                        if (!isUploading) mediaPickerLauncher.launch("*/*")
+                        if (!isUploading) showGalleryPicker = true
                     },
+                    onCameraClick = handleCameraClick,
                     onSend = { handleSend() },
                     isUploading = isUploading,
                     hasSelectedMedia = selectedMediaItem != null
@@ -815,6 +893,7 @@ fun ChatInputBar(
     text: String,
     onTextChange: (String) -> Unit,
     onAttachClick: () -> Unit,
+    onCameraClick: () -> Unit,
     onSend: () -> Unit,
     isUploading: Boolean = false,
     hasSelectedMedia: Boolean = false,
@@ -869,7 +948,22 @@ fun ChatInputBar(
                 maxLines = 4
             )
 
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+
+            IconButton(
+                onClick = onCameraClick,
+                enabled = !isUploading,
+                modifier = Modifier.size(40.dp)
+            ) {
+                Icon(
+                    Icons.Default.CameraAlt,
+                    contentDescription = "Camera",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.width(6.dp))
 
             IconButton(
                 onClick = onSend,
