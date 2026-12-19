@@ -157,6 +157,109 @@ class MediaRepository(
         }
     }
 
+    suspend fun uploadMediaBatch(
+        momentId: String,
+        mediaItems: List<SelectedMediaItem>,
+        onProgress: (Float) -> Unit = {}
+    ): List<String?> = withContext(Dispatchers.IO) {
+        if (mediaItems.isEmpty()) return@withContext emptyList()
+        if (mediaItems.size == 1) {
+            val single = uploadMedia(momentId, mediaItems.first(), onProgress)
+            return@withContext listOf(single)
+        }
+
+        try {
+            onProgress(0.1f)
+            val preparedBytesList = mediaItems.map { item ->
+                val inputStream = context.contentResolver.openInputStream(item.uri) ?: return@withContext List(mediaItems.size) { null }
+                val bytes = inputStream.use { it.readBytes() }
+                if (bytes.isEmpty()) return@withContext List(mediaItems.size) { null }
+                val sha = calculateSha256(bytes)
+                Triple(item, bytes, sha)
+            }
+
+            // Step 1: Batch Prepare
+            val prepareItems = preparedBytesList.map { (item, bytes, _) ->
+                com.hushroom.app.data.model.PrepareUploadItemRequest(
+                    mimeType = item.mimeType,
+                    fileSize = bytes.size.toLong(),
+                    hasThumb = false
+                )
+            }
+            val prepareReq = com.hushroom.app.data.model.PrepareUploadBatchRequest(
+                momentId = momentId,
+                items = prepareItems
+            )
+            val prepareRes = apiService.prepareUploadBatch(prepareReq)
+            if (!prepareRes.isSuccessful || prepareRes.body() == null || prepareRes.body()!!.items.size != mediaItems.size) {
+                Log.w(TAG, "Batch prepare failed or returned count mismatch, falling back to sequential upload")
+                return@withContext mediaItems.mapIndexed { idx, item ->
+                    uploadMedia(momentId, item) { p ->
+                        onProgress((idx + p) / mediaItems.size)
+                    }
+                }
+            }
+
+            val preparedResponses = prepareRes.body()!!.items
+            onProgress(0.3f)
+
+            // Step 2: PUT directly to MinIO for each file
+            val uploadedMediaIds = mutableListOf<String?>()
+            val confirmRequests = mutableListOf<com.hushroom.app.data.model.ConfirmUploadRequest>()
+
+            for (i in preparedBytesList.indices) {
+                val (item, bytes, sha256Hex) = preparedBytesList[i]
+                val prep = preparedResponses[i]
+                val mediaId = prep.mediaId
+                val rawUploadUrl = prep.uploadUrl
+                val uploadUrl = ImageUtils.sanitizeImageUrl(rawUploadUrl, HushroomApp.instance.sessionManager.baseUrl) ?: rawUploadUrl
+
+                val requestBody = bytes.toRequestBody(item.mimeType.toMediaTypeOrNull())
+                val putRes = apiService.uploadToPresignedUrl(uploadUrl, requestBody)
+                if (!putRes.isSuccessful) {
+                    Log.e(TAG, "Presigned PUT upload failed for batch item $i: ${putRes.code()}")
+                    uploadedMediaIds.add(null)
+                    continue
+                }
+
+                uploadedMediaIds.add(mediaId)
+                val durationSec = if (item.durationMs > 0) item.durationMs.toDouble() / 1000.0 else null
+                confirmRequests.add(
+                    com.hushroom.app.data.model.ConfirmUploadRequest(
+                        mediaId = mediaId,
+                        sha256 = sha256Hex,
+                        fileName = item.fileName,
+                        widthPx = if (item.widthPx > 0) item.widthPx else null,
+                        heightPx = if (item.heightPx > 0) item.heightPx else null,
+                        durationSeconds = durationSec,
+                        fileSizeBytes = bytes.size.toLong()
+                    )
+                )
+
+                onProgress(0.3f + 0.5f * ((i + 1).toFloat() / mediaItems.size))
+            }
+
+            // Step 3: Batch Confirm
+            if (confirmRequests.isNotEmpty()) {
+                val confirmReq = com.hushroom.app.data.model.ConfirmUploadBatchRequest(items = confirmRequests)
+                val confirmRes = apiService.confirmUploadBatch(confirmReq)
+                if (!confirmRes.isSuccessful) {
+                    Log.e(TAG, "Confirm batch upload failed: ${confirmRes.code()}")
+                }
+            }
+
+            onProgress(1.0f)
+            uploadedMediaIds
+        } catch (e: Exception) {
+            Log.e(TAG, "Batch media upload exception: ${e.message}", e)
+            mediaItems.mapIndexed { idx, item ->
+                uploadMedia(momentId, item) { p ->
+                    onProgress((idx + p) / mediaItems.size)
+                }
+            }
+        }
+    }
+
     suspend fun getDownloadUrl(mediaId: String, isThumb: Boolean = false): MediaDownloadUrlResponse? =
         withContext(Dispatchers.IO) {
             try {

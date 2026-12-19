@@ -35,6 +35,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -120,7 +122,7 @@ fun ChatRoomScreen(
     var inputText by remember { mutableStateOf("") }
     var targetFriendId by remember { mutableStateOf<String?>(null) }
 
-    var selectedMediaItem by remember { mutableStateOf<SelectedMediaItem?>(null) }
+    var selectedMediaItems by remember { mutableStateOf<List<SelectedMediaItem>>(emptyList()) }
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
     var showGalleryPicker by remember { mutableStateOf(false) }
     var isUploading by remember { mutableStateOf(false) }
@@ -165,7 +167,7 @@ fun ChatRoomScreen(
             scope.launch {
                 val inspected = mediaRepository.inspectMediaItem(uri)
                 if (inspected != null) {
-                    selectedMediaItem = inspected
+                    selectedMediaItems = selectedMediaItems + inspected
                 } else {
                     Toast.makeText(context, "Unable to load media file", Toast.LENGTH_SHORT).show()
                 }
@@ -196,7 +198,7 @@ fun ChatRoomScreen(
             scope.launch {
                 val inspected = mediaRepository.inspectMediaItem(uri)
                 if (inspected != null) {
-                    selectedMediaItem = inspected
+                    selectedMediaItems = selectedMediaItems + inspected
                 } else {
                     Toast.makeText(context, "Unable to load camera photo", Toast.LENGTH_SHORT).show()
                 }
@@ -285,27 +287,37 @@ fun ChatRoomScreen(
 
     val handleSend = {
         val text = inputText.trim()
-        val media = selectedMediaItem
+        val mediaList = selectedMediaItems
 
-        if (media != null) {
+        if (mediaList.isNotEmpty()) {
             scope.launch {
                 isUploading = true
                 uploadProgress = 0.1f
-                val uploadedMediaId = mediaRepository.uploadMedia(
+                val uploadedMediaIds = mediaRepository.uploadMediaBatch(
                     momentId = momentId,
-                    mediaItem = media,
+                    mediaItems = mediaList,
                     onProgress = { p -> uploadProgress = p }
                 )
                 isUploading = false
 
-                if (uploadedMediaId != null) {
-                    val msgType = if (media.isVideo) "VIDEO" else "IMAGE"
-                    socketService.sendMessage(
-                        content = if (text.isNotEmpty()) text else if (media.isVideo) "📹 Video" else "📷 Photo",
-                        type = msgType,
-                        mediaId = uploadedMediaId
-                    )
-                    selectedMediaItem = null
+                var sentAny = false
+                for (i in mediaList.indices) {
+                    val media = mediaList[i]
+                    val uploadedMediaId = uploadedMediaIds.getOrNull(i)
+                    if (uploadedMediaId != null) {
+                        sentAny = true
+                        val msgType = if (media.isVideo) "VIDEO" else "IMAGE"
+                        val caption = if (i == 0 && text.isNotEmpty()) text else if (media.isVideo) "📹 Video" else "📷 Photo"
+                        socketService.sendMessage(
+                            content = caption,
+                            type = msgType,
+                            mediaId = uploadedMediaId
+                        )
+                    }
+                }
+
+                if (sentAny) {
+                    selectedMediaItems = emptyList()
                     inputText = ""
                 } else {
                     Toast.makeText(context, "Media upload failed. Please try again.", Toast.LENGTH_SHORT).show()
@@ -332,13 +344,15 @@ fun ChatRoomScreen(
     if (showGalleryPicker) {
         CustomGalleryPickerBottomSheet(
             onDismiss = { showGalleryPicker = false },
-            onMediaSelected = { uri ->
+            onMediaSelected = { uris ->
                 scope.launch {
-                    val inspected = mediaRepository.inspectMediaItem(uri)
-                    if (inspected != null) {
-                        selectedMediaItem = inspected
+                    val inspectedList = uris.mapNotNull { uri ->
+                        mediaRepository.inspectMediaItem(uri)
+                    }
+                    if (inspectedList.isNotEmpty()) {
+                        selectedMediaItems = selectedMediaItems + inspectedList
                     } else {
-                        Toast.makeText(context, "Unable to load media file", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, "Unable to load media file(s)", Toast.LENGTH_SHORT).show()
                     }
                 }
             },
@@ -419,12 +433,17 @@ fun ChatRoomScreen(
         },
         bottomBar = {
             Column(modifier = Modifier.navigationBarsPadding().imePadding()) {
-                if (selectedMediaItem != null) {
+                if (selectedMediaItems.isNotEmpty()) {
                     SelectedMediaPreviewBar(
-                        mediaItem = selectedMediaItem!!,
+                        mediaItems = selectedMediaItems,
                         isUploading = isUploading,
                         uploadProgress = uploadProgress,
-                        onClear = { if (!isUploading) selectedMediaItem = null }
+                        onRemoveItem = { item ->
+                            if (!isUploading) {
+                                selectedMediaItems = selectedMediaItems.filter { it != item }
+                            }
+                        },
+                        onClearAll = { if (!isUploading) selectedMediaItems = emptyList() }
                     )
                 }
 
@@ -437,7 +456,7 @@ fun ChatRoomScreen(
                     onCameraClick = handleCameraClick,
                     onSend = { handleSend() },
                     isUploading = isUploading,
-                    hasSelectedMedia = selectedMediaItem != null
+                    hasSelectedMedia = selectedMediaItems.isNotEmpty()
                 )
             }
         }
@@ -500,7 +519,10 @@ fun ChatRoomScreen(
                 ) {
                     itemsIndexed(
                         items = messages,
-                        key = { index, message -> "${message.id}_$index" }
+                        key = { index, message ->
+                            val idKey = if (message.id.isNotBlank()) message.id else "temp_${message.mediaId}_$index"
+                            "msg_${idKey}_$index"
+                        }
                     ) { index, message ->
                         val showSenderName = isGroup && shouldShowSenderName(messages, index)
                         AnimatedVisibility(
@@ -527,85 +549,123 @@ fun ChatRoomScreen(
 
 @Composable
 fun SelectedMediaPreviewBar(
-    mediaItem: SelectedMediaItem,
+    mediaItems: List<SelectedMediaItem>,
     isUploading: Boolean,
     uploadProgress: Float,
-    onClear: () -> Unit
+    onRemoveItem: (SelectedMediaItem) -> Unit,
+    onClearAll: () -> Unit
 ) {
+    if (mediaItems.isEmpty()) return
+
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 4.dp),
         color = MaterialTheme.colorScheme.surfaceVariant,
-        shape = RoundedCornerShape(12.dp)
+        shape = RoundedCornerShape(14.dp)
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(8.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .padding(8.dp)
         ) {
-            Box(
+            Row(
                 modifier = Modifier
-                    .size(52.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color.Black)
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                AsyncImage(
-                    model = mediaItem.uri,
-                    contentDescription = "Selected Media Preview",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-                if (mediaItem.isVideo) {
-                    Icon(
-                        Icons.Default.PlayArrow,
-                        contentDescription = "Video",
-                        tint = Color.White,
-                        modifier = Modifier
-                            .size(24.dp)
-                            .align(Alignment.Center)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.width(12.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = mediaItem.fileName,
-                    fontSize = 13.sp,
+                    text = "${mediaItems.size} attached item(s)",
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Text(
-                    text = if (mediaItem.isVideo) "Video • ${(mediaItem.sizeBytes / 1024)} KB" else "Photo • ${(mediaItem.sizeBytes / 1024)} KB",
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                )
-
-                if (isUploading) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    LinearProgressIndicator(
-                        progress = { uploadProgress },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(4.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                    )
+                if (!isUploading) {
+                    IconButton(onClick = onClearAll, modifier = Modifier.size(24.dp)) {
+                        Icon(
+                            Icons.Default.Close,
+                            contentDescription = "Clear All",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                 }
             }
 
-            if (!isUploading) {
-                IconButton(onClick = onClear, modifier = Modifier.size(32.dp)) {
-                    Icon(
-                        Icons.Default.Close,
-                        contentDescription = "Remove Media",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
-                    )
+            Spacer(modifier = Modifier.height(4.dp))
+
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                itemsIndexed(
+                    items = mediaItems,
+                    key = { index, item -> "preview_${item.uri}_$index" }
+                ) { _, item ->
+                    Box(
+                        modifier = Modifier
+                            .size(68.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color.Black.copy(alpha = 0.3f))
+                    ) {
+                        AsyncImage(
+                            model = item.uri,
+                            contentDescription = "Preview Item",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+
+                        if (item.isVideo) {
+                            Box(
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .align(Alignment.Center)
+                                    .background(Color.Black.copy(alpha = 0.6f), CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Default.PlayArrow,
+                                    contentDescription = "Video",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+
+                        if (!isUploading) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(2.dp)
+                                    .size(20.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.7f))
+                                    .clickable { onRemoveItem(item) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Default.Close,
+                                    contentDescription = "Remove Item",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                            }
+                        }
+                    }
                 }
+            }
+
+            if (isUploading) {
+                Spacer(modifier = Modifier.height(6.dp))
+                LinearProgressIndicator(
+                    progress = { uploadProgress },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                )
             }
         }
     }
@@ -670,8 +730,8 @@ fun MessageBubble(
     }
 
     val displayModel: Any? = when {
-        isVideo && localThumbFile != null && localThumbFile.exists() -> localThumbFile.absolutePath
-        localFile != null && localFile.exists() -> localFile.absolutePath
+        isVideo && localThumbFile != null && localThumbFile.exists() -> localThumbFile
+        localFile != null && localFile.exists() -> localFile
         !mediaDownloadUrl.isNullOrBlank() -> mediaDownloadUrl
         else -> null
     }

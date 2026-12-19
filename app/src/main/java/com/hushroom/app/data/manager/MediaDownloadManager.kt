@@ -158,7 +158,7 @@ class MediaDownloadManager(
                 } else null
             } else null
         } catch (e: Exception) {
-            Log.w(TAG, "Could not extract video frame for $mediaId: ${e.message}")
+            Log.d(TAG, "Not a video or could not extract video frame for $mediaId: ${e.message}")
             null
         }
     }

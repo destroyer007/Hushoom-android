@@ -9,9 +9,15 @@ import android.os.Build
 import android.provider.MediaStore
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,7 +33,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -44,7 +50,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -80,12 +88,13 @@ data class LocalMediaItem(
 @Composable
 fun CustomGalleryPickerBottomSheet(
     onDismiss: () -> Unit,
-    onMediaSelected: (Uri) -> Unit,
+    onMediaSelected: (List<Uri>) -> Unit,
     onOpenSystemPicker: () -> Unit,
     sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
 ) {
     val context = LocalContext.current
     var localMediaList by remember { mutableStateOf<List<LocalMediaItem>>(emptyList()) }
+    var selectedUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
     var hasPermission by remember { mutableStateOf(false) }
 
@@ -130,6 +139,14 @@ fun CustomGalleryPickerBottomSheet(
         }
     }
 
+    val toggleSelection: (Uri) -> Unit = { uri ->
+        selectedUris = if (selectedUris.contains(uri)) {
+            selectedUris.filter { it != uri }
+        } else {
+            selectedUris + uri
+        }
+    }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -140,8 +157,8 @@ fun CustomGalleryPickerBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(550.dp)
-                .padding(bottom = 16.dp)
+                .height(580.dp)
+                .padding(bottom = 12.dp)
         ) {
             // Header bar with explicit Close (X) button
             Row(
@@ -167,7 +184,7 @@ fun CustomGalleryPickerBottomSheet(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Select photo or video to send",
+                            text = if (selectedUris.isNotEmpty()) "${selectedUris.size} item(s) selected" else "Select photos or videos to send",
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -284,18 +301,71 @@ fun CustomGalleryPickerBottomSheet(
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            items(
+                            itemsIndexed(
                                 items = localMediaList,
-                                key = { "${it.isVideo}_${it.id}" }
-                            ) { item ->
+                                key = { index, item -> "gallery_${item.isVideo}_${item.id}_$index" }
+                            ) { _, item ->
+                                val selectionIndex = selectedUris.indexOf(item.uri)
                                 LocalMediaGridTile(
                                     item = item,
-                                    onClick = {
-                                        onDismiss()
-                                        onMediaSelected(item.uri)
-                                    }
+                                    selectionIndex = selectionIndex,
+                                    onToggleSelect = { toggleSelection(item.uri) }
                                 )
                             }
+                        }
+                    }
+                }
+            }
+
+            // Bottom selection action bar
+            AnimatedVisibility(
+                visible = selectedUris.isNotEmpty(),
+                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut()
+            ) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "${selectedUris.size} selected",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            TextButton(
+                                onClick = { selectedUris = emptyList() }
+                            ) {
+                                Text("Clear", fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
+                            }
+                        }
+
+                        Button(
+                            onClick = {
+                                val urisToSend = selectedUris
+                                onDismiss()
+                                onMediaSelected(urisToSend)
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                            shape = RoundedCornerShape(20.dp)
+                        ) {
+                            Text(
+                                text = "Attach (${selectedUris.size})",
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
                         }
                     }
                 }
@@ -304,32 +374,75 @@ fun CustomGalleryPickerBottomSheet(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun LocalMediaGridTile(
     item: LocalMediaItem,
-    onClick: () -> Unit
+    selectionIndex: Int,
+    onToggleSelect: () -> Unit
 ) {
+    val isSelected = selectionIndex >= 0
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .aspectRatio(1f)
             .clip(RoundedCornerShape(8.dp))
             .background(Color.Black.copy(alpha = 0.2f))
-            .clickable { onClick() }
+            .combinedClickable(
+                onClick = onToggleSelect,
+                onLongClick = onToggleSelect
+            )
     ) {
         AsyncImage(
             model = item.uri,
             contentDescription = "Media Thumbnail",
             contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier
+                .fillMaxSize()
+                .then(
+                    if (isSelected) {
+                        Modifier.border(3.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(8.dp))
+                    } else Modifier
+                )
         )
 
-        if (item.isVideo) {
+        if (isSelected) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.2f))
+                    .background(Color.Black.copy(alpha = 0.35f))
             )
+        }
+
+        // Selection badge in top right
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(6.dp)
+                .size(24.dp)
+                .clip(CircleShape)
+                .background(
+                    if (isSelected) MaterialTheme.colorScheme.primary else Color.Black.copy(alpha = 0.4f)
+                )
+                .border(
+                    width = 1.5.dp,
+                    color = Color.White,
+                    shape = CircleShape
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            if (isSelected) {
+                Text(
+                    text = "${selectionIndex + 1}",
+                    color = MaterialTheme.colorScheme.onPrimary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+
+        if (item.isVideo) {
             Row(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)

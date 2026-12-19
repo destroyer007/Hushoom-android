@@ -603,7 +603,11 @@ class SocketService(
                 serviceScope.launch {
                     // If message already exists (from optimistic send), replace it with confirmed one; otherwise append
                     val existing = _messages.value.toMutableList()
-                    val idx = existing.indexOfFirst { it.id == msg.id || (it.isOwn && it.content == msg.content && it.id.startsWith("msg_")) }
+                    val idx = existing.indexOfFirst { oldMsg ->
+                        oldMsg.id == msg.id ||
+                        (!msg.mediaId.isNullOrEmpty() && oldMsg.mediaId == msg.mediaId) ||
+                        (msg.mediaId.isNullOrEmpty() && oldMsg.mediaId.isNullOrEmpty() && oldMsg.isOwn && oldMsg.content == msg.content && oldMsg.id.startsWith("msg_"))
+                    }
                     if (idx >= 0) {
                         val old = existing[idx]
                         val higherStatus = when {

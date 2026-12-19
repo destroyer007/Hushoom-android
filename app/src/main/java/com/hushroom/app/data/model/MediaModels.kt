@@ -25,6 +25,30 @@ data class ConfirmUploadRequest(
     val fileSizeBytes: Long
 )
 
+data class PrepareUploadBatchRequest(
+    val momentId: String,
+    val items: List<PrepareUploadItemRequest>
+)
+
+data class PrepareUploadItemRequest(
+    val mimeType: String,
+    val fileSize: Long,
+    val hasThumb: Boolean = false
+)
+
+data class PrepareUploadBatchResponse(
+    val items: List<PrepareUploadResponse>
+)
+
+data class ConfirmUploadBatchRequest(
+    val items: List<ConfirmUploadRequest>
+)
+
+data class ConfirmUploadBatchResponse(
+    val ok: Boolean,
+    val confirmedCount: Int
+)
+
 data class MediaDownloadUrlResponse(
     val url: String,
     val thumbUrl: String? = null,

@@ -233,10 +233,20 @@ interface HushroomApiService {
         @Body request: com.hushroom.app.data.model.PrepareUploadRequest
     ): Response<com.hushroom.app.data.model.PrepareUploadResponse>
 
+    @POST("api/v1/media/prepare-batch")
+    suspend fun prepareUploadBatch(
+        @Body request: com.hushroom.app.data.model.PrepareUploadBatchRequest
+    ): Response<com.hushroom.app.data.model.PrepareUploadBatchResponse>
+
     @POST("api/v1/media/confirm")
     suspend fun confirmUpload(
         @Body request: com.hushroom.app.data.model.ConfirmUploadRequest
     ): Response<Map<String, Any>>
+
+    @POST("api/v1/media/confirm-batch")
+    suspend fun confirmUploadBatch(
+        @Body request: com.hushroom.app.data.model.ConfirmUploadBatchRequest
+    ): Response<com.hushroom.app.data.model.ConfirmUploadBatchResponse>
 
     @GET("api/v1/media/{id}/download-url")
     suspend fun getMediaDownloadUrl(
