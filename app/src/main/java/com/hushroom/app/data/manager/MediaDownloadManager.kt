@@ -21,6 +21,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.PriorityBlockingQueue
+import java.util.concurrent.TimeUnit
 
 enum class DownloadPriority(val valRank: Int) {
     P0_ACTIVE_CHAT(0),
@@ -49,7 +50,11 @@ class MediaDownloadManager(
 ) {
     private val TAG = "MediaDownloadManager"
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val okHttpClient = OkHttpClient.Builder().build()
+    private val okHttpClient = OkHttpClient.Builder()
+        .connectTimeout(30, TimeUnit.SECONDS)
+        .readTimeout(120, TimeUnit.SECONDS)
+        .writeTimeout(120, TimeUnit.SECONDS)
+        .build()
 
     private val mediaCacheDir: File by lazy {
         File(context.cacheDir, "media_cache").apply { if (!exists()) mkdirs() }
@@ -119,8 +124,17 @@ class MediaDownloadManager(
     }
 
     fun getCachedFile(mediaId: String): File? {
-        val file = File(mediaCacheDir, "media_$mediaId.dat")
-        return if (file.exists() && file.length() > 0L) file else null
+        val mp4File = File(mediaCacheDir, "media_$mediaId.mp4")
+        if (mp4File.exists() && mp4File.length() > 0L) return mp4File
+
+        val datFile = File(mediaCacheDir, "media_$mediaId.dat")
+        if (datFile.exists() && datFile.length() > 0L) {
+            if (datFile.renameTo(mp4File)) {
+                return mp4File
+            }
+            return datFile
+        }
+        return null
     }
 
     fun getThumbnailFile(mediaId: String): File? {
@@ -143,8 +157,11 @@ class MediaDownloadManager(
 
         return try {
             val retriever = MediaMetadataRetriever()
-            retriever.setDataSource(videoFile.absolutePath)
+            java.io.FileInputStream(videoFile).use { fis ->
+                retriever.setDataSource(fis.fd)
+            }
             val bitmap = retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                ?: retriever.getFrameAtTime()
             retriever.release()
 
             if (bitmap != null) {
@@ -220,7 +237,7 @@ class MediaDownloadManager(
                 return
             }
 
-            val targetFile = File(mediaCacheDir, "media_${task.mediaId}.dat")
+            val targetFile = File(mediaCacheDir, "media_${task.mediaId}.mp4")
             val tempFile = File(mediaCacheDir, "temp_${task.mediaId}.tmp")
 
             val responseBody = response.body!!
@@ -242,7 +259,22 @@ class MediaDownloadManager(
                 }
             }
 
-            if (tempFile.renameTo(targetFile) || (targetFile.exists() && targetFile.length() > 0L)) {
+            if (targetFile.exists()) {
+                targetFile.delete()
+            }
+            val fileSaved = if (tempFile.renameTo(targetFile)) {
+                true
+            } else {
+                try {
+                    tempFile.copyTo(targetFile, overwrite = true)
+                    tempFile.delete()
+                    true
+                } catch (e: Exception) {
+                    false
+                }
+            }
+
+            if (fileSaved && targetFile.exists() && targetFile.length() > 0L) {
                 updateCachedMap(task.mediaId, targetFile)
                 updateProgressMap(task.mediaId, 1.0f)
                 ensureVideoThumbnail(task.mediaId, targetFile)
@@ -263,19 +295,33 @@ class MediaDownloadManager(
         val progress = mutableMapOf<String, Float>()
 
         files.forEach { file ->
-            if (file.name.startsWith("media_") && file.name.endsWith(".dat") && file.length() > 0L) {
-                val mediaId = file.name.removePrefix("media_").removeSuffix(".dat")
-                map[mediaId] = file
-                progress[mediaId] = 1.0f
-
-                val thumbFile = File(mediaCacheDir, "thumb_$mediaId.jpg")
-                if (thumbFile.exists() && thumbFile.length() > 0L) {
-                    thumbs[mediaId] = thumbFile
-                } else {
-                    ensureVideoThumbnail(mediaId, file)
+            if (file.name.startsWith("media_") && file.length() > 0L) {
+                if (file.name.endsWith(".dat")) {
+                    val mediaId = file.name.removePrefix("media_").removeSuffix(".dat")
+                    val mp4File = File(mediaCacheDir, "media_$mediaId.mp4")
+                    if (file.renameTo(mp4File)) {
+                        map[mediaId] = mp4File
+                    } else {
+                        map[mediaId] = file
+                    }
+                    progress[mediaId] = 1.0f
+                } else if (file.name.endsWith(".mp4")) {
+                    val mediaId = file.name.removePrefix("media_").removeSuffix(".mp4")
+                    map[mediaId] = file
+                    progress[mediaId] = 1.0f
                 }
             }
         }
+
+        map.forEach { (mediaId, file) ->
+            val thumbFile = File(mediaCacheDir, "thumb_$mediaId.jpg")
+            if (thumbFile.exists() && thumbFile.length() > 0L) {
+                thumbs[mediaId] = thumbFile
+            } else {
+                ensureVideoThumbnail(mediaId, file)
+            }
+        }
+
         _cachedFiles.value = map
         _cachedThumbnails.value = thumbs
         _downloadProgress.value = progress

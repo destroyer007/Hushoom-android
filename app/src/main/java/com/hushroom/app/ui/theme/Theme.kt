@@ -11,6 +11,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -51,38 +53,93 @@ fun Modifier.glassyCard(
     .background(backgroundColor)
     .border(borderWidth, borderColor, RoundedCornerShape(cornerRadius))
 
-private val LightColorScheme = lightColorScheme(
-    primary = PrimaryEmerald,
-    onPrimary = OnPrimary,
-    primaryContainer = PrimaryContainer,
-    onPrimaryContainer = OnPrimaryContainer,
-    secondary = SecondaryGold,
-    onSecondary = OnSecondary,
-    secondaryContainer = SecondaryContainer,
-    onSecondaryContainer = OnSecondaryContainer,
-    tertiary = TertiaryMint,
-    onTertiary = OnTertiary,
-    tertiaryContainer = TertiaryContainer,
-    background = SurfaceBackground,
-    onBackground = OnSurface,
-    surface = SurfaceContainer,
-    onSurface = OnSurface,
-    surfaceVariant = SurfaceContainerHigh,
-    onSurfaceVariant = OnSurfaceVariant,
-    outline = OutlineColor,
-    error = ErrorTone,
-    errorContainer = ErrorContainer,
-    onError = OnError
+val HushroomLightColors = lightColorScheme(
+    primary = HushroomLightPrimary,
+    onPrimary = HushroomLightOnPrimary,
+    primaryContainer = HushroomLightPrimaryContainer,
+    onPrimaryContainer = HushroomLightOnPrimaryContainer,
+    secondary = HushroomLightSecondary,
+    onSecondary = HushroomLightOnSecondary,
+    secondaryContainer = HushroomLightSecondaryContainer,
+    onSecondaryContainer = HushroomLightOnSecondaryContainer,
+    tertiary = HushroomLightTertiary,
+    onTertiary = HushroomLightOnTertiary,
+    tertiaryContainer = HushroomLightTertiaryContainer,
+    onTertiaryContainer = HushroomLightOnTertiaryContainer,
+    error = HushroomLightError,
+    onError = HushroomLightOnError,
+    errorContainer = HushroomLightErrorContainer,
+    onErrorContainer = HushroomLightOnErrorContainer,
+    background = HushroomLightBackground,
+    onBackground = HushroomLightOnBackground,
+    surface = HushroomLightSurface,
+    onSurface = HushroomLightOnSurface,
+    surfaceVariant = HushroomLightSurfaceVariant,
+    onSurfaceVariant = HushroomLightOnSurfaceVariant,
+    surfaceContainerLowest = HushroomLightSurfaceContainerLowest,
+    surfaceContainerLow = HushroomLightSurfaceContainerLow,
+    surfaceContainer = HushroomLightSurfaceContainer,
+    surfaceContainerHigh = HushroomLightSurfaceContainerHigh,
+    surfaceContainerHighest = HushroomLightSurfaceContainerHighest,
+    outline = HushroomLightOutline,
+    outlineVariant = HushroomLightOutlineVariant,
+    inverseSurface = HushroomLightInverseSurface,
+    inverseOnSurface = HushroomLightInverseOnSurface,
+    inversePrimary = HushroomLightInversePrimary
+)
+
+val HushroomDarkColors = darkColorScheme(
+    primary = HushroomDarkPrimary,
+    onPrimary = HushroomDarkOnPrimary,
+    primaryContainer = HushroomDarkPrimaryContainer,
+    onPrimaryContainer = HushroomDarkOnPrimaryContainer,
+    secondary = HushroomDarkSecondary,
+    onSecondary = HushroomDarkOnSecondary,
+    secondaryContainer = HushroomDarkSecondaryContainer,
+    onSecondaryContainer = HushroomDarkOnSecondaryContainer,
+    tertiary = HushroomDarkTertiary,
+    onTertiary = HushroomDarkOnTertiary,
+    tertiaryContainer = HushroomDarkTertiaryContainer,
+    onTertiaryContainer = HushroomDarkOnTertiaryContainer,
+    error = HushroomDarkError,
+    onError = HushroomDarkOnError,
+    errorContainer = HushroomDarkErrorContainer,
+    onErrorContainer = HushroomDarkOnErrorContainer,
+    background = HushroomDarkBackground,
+    onBackground = HushroomDarkOnBackground,
+    surface = HushroomDarkSurface,
+    onSurface = HushroomDarkOnSurface,
+    surfaceVariant = HushroomDarkSurfaceVariant,
+    onSurfaceVariant = HushroomDarkOnSurfaceVariant,
+    surfaceContainerLowest = HushroomDarkSurfaceContainerLowest,
+    surfaceContainerLow = HushroomDarkSurfaceContainerLow,
+    surfaceContainer = HushroomDarkSurfaceContainer,
+    surfaceContainerHigh = HushroomDarkSurfaceContainerHigh,
+    surfaceContainerHighest = HushroomDarkSurfaceContainerHighest,
+    outline = HushroomDarkOutline,
+    outlineVariant = HushroomDarkOutlineVariant,
+    inverseSurface = HushroomDarkInverseSurface,
+    inverseOnSurface = HushroomDarkInverseOnSurface,
+    inversePrimary = HushroomDarkInversePrimary
+)
+
+val HushroomShapes = Shapes(
+    small = RoundedCornerShape(8.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(20.dp),
+    extraLarge = RoundedCornerShape(28.dp)
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HushroomTheme(
+    darkTheme: Boolean = false,
     content: @Composable () -> Unit
 ) {
     MaterialTheme(
-        colorScheme = LightColorScheme,
-        typography = Typography
+        colorScheme = if (darkTheme) HushroomDarkColors else HushroomLightColors,
+        typography = HushroomTypography,
+        shapes = HushroomShapes
     ) {
         CompositionLocalProvider(
             LocalIndication provides NoIndication,

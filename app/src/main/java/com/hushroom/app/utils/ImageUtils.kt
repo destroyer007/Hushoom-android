@@ -51,6 +51,9 @@ object ImageUtils {
         }
     }
 
+    // TODO(production): In local dev, localhost/IP mismatch requires rewriting host for emulator/device connectivity.
+    // In production, ensure backend MINIO_PUBLIC_HOST matches the public domain (e.g. https://media.hushroom.com)
+    // so rawUrl host matches baseHttpUrl without needing client-side IP transformation.
     fun sanitizeImageUrl(rawUrl: String?, baseUrl: String): String? {
         if (rawUrl.isNullOrBlank()) return null
         return try {

@@ -2,12 +2,9 @@ package com.hushroom.app.ui.screens
 
 import android.content.Intent
 import android.net.Uri
-import android.util.Log
 import android.widget.Toast
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,14 +19,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
@@ -39,10 +33,10 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -56,39 +50,24 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import com.hushroom.app.HushroomApp
-import com.hushroom.app.data.remote.performCancelFriendRequest
 import com.hushroom.app.data.model.Contact
 import com.hushroom.app.data.model.FriendRequestSendRequest
 import com.hushroom.app.data.model.PendingRequestDto
 import com.hushroom.app.data.model.SearchUserDto
 import com.hushroom.app.data.model.parseUserSearchResponse
-import com.hushroom.app.ui.theme.ErrorNeon
-import com.hushroom.app.ui.theme.OnSurface
-import com.hushroom.app.ui.theme.OnSurfaceVariant
-import com.hushroom.app.ui.theme.OutlineColor
-import com.hushroom.app.ui.theme.PrimaryElectricPurple
-import com.hushroom.app.ui.theme.SecondaryCyan
-import com.hushroom.app.ui.theme.SurfaceBackground
-import com.hushroom.app.ui.theme.SurfaceContainer
-import com.hushroom.app.ui.theme.SurfaceContainerHigh
-import com.hushroom.app.ui.theme.TertiaryNeonGreen
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-
-private const val PAGE_SIZE = 20
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddFriendsScreen(
     onBack: () -> Unit,
+    onNavigateToProfile: () -> Unit = {},
     onNavigateToFriendProfile: (userId: String) -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -98,658 +77,388 @@ fun AddFriendsScreen(
     val contactRepo = app.contactRepository
 
     var searchQuery by remember { mutableStateOf("") }
-    val nonFriends = remember { mutableStateListOf<SearchUserDto>() }
-    val friends = remember { mutableStateListOf<SearchUserDto>() }
-    var hasMore by remember { mutableStateOf(false) }
+    var searchResults by remember { mutableStateOf<List<SearchUserDto>>(emptyList()) }
     var isSearching by remember { mutableStateOf(false) }
-    var isLoadingMore by remember { mutableStateOf(false) }
-    var hasSearched by remember { mutableStateOf(false) }
 
-    val sentRequests = remember { mutableStateListOf<String>() }
-    val sendingIds = remember { mutableStateListOf<String>() }
-    val cancellingIds = remember { mutableStateListOf<String>() }
+    var pendingRequests by remember { mutableStateOf<List<PendingRequestDto>>(emptyList()) }
+    var contactsToInvite by remember { mutableStateOf<List<Contact>>(emptyList()) }
+    var isLoadingRequests by remember { mutableStateOf(true) }
 
-    val pendingRequests = remember { mutableStateListOf<PendingRequestDto>() }
-    var pendingLoading by remember { mutableStateOf(true) }
-    val actioningIds = remember { mutableStateListOf<String>() }
+    val acceptedUserIds = remember { mutableStateListOf<String>() }
 
-    val suggestions = remember { mutableStateListOf<SearchUserDto>() }
-    var suggestionsLoading by remember { mutableStateOf(true) }
-
-    val unregisteredContacts = remember { mutableStateListOf<Contact>() }
-    var contactsLoading by remember { mutableStateOf(true) }
-
-    // Fetch initial idle data: Pending Requests, Suggestions, Unregistered Contacts for Invite
-    LaunchedEffect(Unit) {
-        // 1. Fetch pending requests
-        pendingLoading = true
-        try {
-            val response = apiService.getPendingFriendRequests()
-            if (response.isSuccessful && response.body()?.data != null) {
-                pendingRequests.clear()
-                pendingRequests.addAll(response.body()!!.data!!)
-            }
-        } catch (e: Exception) {
-            // silent fallback
-        } finally {
-            pendingLoading = false
-        }
-
-        // 2. Fetch device/seed contacts first for cross-referencing
-        var contactsList = emptyList<Contact>()
-        contactsLoading = true
-        try {
-            contactsList = contactRepo.getContacts()
-            unregisteredContacts.clear()
-            unregisteredContacts.addAll(contactsList.filter { !it.isRegistered })
-        } catch (e: Exception) {
-            // silent fallback
-        } finally {
-            contactsLoading = false
-        }
-
-        // 3. Fetch user suggestions (excluding current friends and logged-in user)
-        suggestionsLoading = true
-        try {
-            val friendUserIds = mutableSetOf<String>()
-            val currentUserId = app.sessionManager.currentUser?.id
-            if (!currentUserId.isNullOrBlank()) {
-                friendUserIds.add(currentUserId)
-            }
-
-            try {
-                val friendsRes = apiService.getFriends()
-                if (friendsRes.isSuccessful && friendsRes.body()?.friends != null) {
-                    for (f in friendsRes.body()!!.friends!!) {
-                        friendUserIds.add(f.userId)
-                    }
-                }
-            } catch (e: Exception) {
-                // ignore
-            }
-
-            val res = apiService.searchUsers(query = "a", offset = 0, limit = 15)
-            suggestions.clear()
-            if (res.isSuccessful && res.body() != null) {
-                val parsed = parseUserSearchResponse(res.body())
-                val filtered = parsed.nonFriends.filter { user ->
-                    user.relationship != "friends" &&
-                    !friendUserIds.contains(user.user_id) &&
-                    (user.name == null || !friendUserIds.any { fId -> fId.lowercase() == user.name?.lowercase() })
-                }
-                suggestions.addAll(filtered)
-            }
-
-            // Also add registered contacts who aren't friends yet as suggestions
-            val registeredNotAdded = contactsList.filter { contact ->
-                contact.isRegistered &&
-                !contact.userId.isNullOrBlank() &&
-                !friendUserIds.contains(contact.userId) &&
-                suggestions.none { s -> s.user_id == contact.userId }
-            }
-            for (c in registeredNotAdded) {
-                suggestions.add(
-                    SearchUserDto(
-                        rawUserId = c.userId!!,
-                        rawUsername = c.username ?: c.name.lowercase().replace(" ", "_"),
-                        rawName = c.name,
-                        profile_pic_url = c.avatarUrl,
-                        rawRelationship = "none"
-                    )
-                )
-            }
-        } catch (e: Exception) {
-            // silent fallback
-        } finally {
-            suggestionsLoading = false
-        }
-    }
-
-    // Debounced search effect
-    LaunchedEffect(searchQuery) {
-        val q = searchQuery.trim().removePrefix("@")
-        if (q.isEmpty()) {
-            nonFriends.clear()
-            friends.clear()
-            hasMore = false
-            hasSearched = false
-            isSearching = false
-            return@LaunchedEffect
-        }
-
-        isSearching = true
-        delay(300) // 300ms debounce
-
-        Log.d("AddFriendsSearch", "Executing search query: '$q'")
-        try {
-            val response = apiService.searchUsers(query = q, offset = 0, limit = PAGE_SIZE)
-            if (response.isSuccessful && response.body() != null) {
-                val parsed = parseUserSearchResponse(response.body())
-                nonFriends.clear()
-                nonFriends.addAll(parsed.nonFriends)
-                friends.clear()
-                friends.addAll(parsed.friends)
-                hasMore = parsed.hasMore
-            } else {
-                nonFriends.clear()
-                friends.clear()
-                hasMore = false
-            }
-        } catch (e: Exception) {
-            Log.e("AddFriendsSearch", "Search error for '$q'", e)
-            nonFriends.clear()
-            friends.clear()
-            hasMore = false
-        } finally {
-            isSearching = false
-            hasSearched = true
-        }
-    }
-
-    val loadMore: () -> Unit = {
-        val q = searchQuery.trim().removePrefix("@")
-        if (!isLoadingMore && hasMore && q.isNotBlank()) {
-            scope.launch {
-                isLoadingMore = true
-                try {
-                    val response = apiService.searchUsers(
-                        query = q,
-                        offset = nonFriends.size,
-                        limit = PAGE_SIZE
-                    )
-                    if (response.isSuccessful && response.body() != null) {
-                        val parsed = parseUserSearchResponse(response.body())
-                        nonFriends.addAll(parsed.nonFriends)
-                        hasMore = parsed.hasMore
-                    }
-                } catch (e: Exception) {
-                    Log.e("AddFriendsSearch", "LoadMore error", e)
-                } finally {
-                    isLoadingMore = false
-                }
-            }
-        }
-    }
-
-    val handleSendRequest: (String) -> Unit = { userId ->
-        if (!sentRequests.contains(userId) && !sendingIds.contains(userId)) {
-            scope.launch {
-                sendingIds.add(userId)
-                try {
-                    val res = apiService.sendFriendRequest(FriendRequestSendRequest(toUserId = userId))
-                    if (res.isSuccessful || res.code() == 409 || res.code() == 400) {
-                        sentRequests.add(userId)
-                        Toast.makeText(context, "Friend request sent!", Toast.LENGTH_SHORT).show()
-                    } else {
-                        Toast.makeText(context, "Could not send request", Toast.LENGTH_SHORT).show()
-                    }
-                } catch (e: Exception) {
-                    Toast.makeText(context, "Network error: ${e.message}", Toast.LENGTH_SHORT).show()
-                } finally {
-                    sendingIds.remove(userId)
-                }
-            }
-        }
-    }
-
-    val handleCancelRequest: (String) -> Unit = { userId ->
-        if (!cancellingIds.contains(userId)) {
-            scope.launch {
-                cancellingIds.add(userId)
-                try {
-                    val res = apiService.performCancelFriendRequest(userId)
-                    if (res.isSuccessful || res.code() == 200 || res.code() == 204) {
-                        sentRequests.remove(userId)
-
-                        val nfIdx = nonFriends.indexOfFirst { it.user_id == userId }
-                        if (nfIdx != -1) {
-                            val existing = nonFriends[nfIdx]
-                            nonFriends[nfIdx] = SearchUserDto(
-                                rawUserId = existing.user_id,
-                                rawUsername = existing.username,
-                                rawName = existing.name,
-                                profile_pic_url = existing.profile_pic_url,
-                                rawRelationship = "none"
-                            )
-                        }
-
-                        val sugIdx = suggestions.indexOfFirst { it.user_id == userId }
-                        if (sugIdx != -1) {
-                            val existing = suggestions[sugIdx]
-                            suggestions[sugIdx] = SearchUserDto(
-                                rawUserId = existing.user_id,
-                                rawUsername = existing.username,
-                                rawName = existing.name,
-                                profile_pic_url = existing.profile_pic_url,
-                                rawRelationship = "none"
-                            )
-                        }
-
-                        Toast.makeText(context, "Friend request cancelled", Toast.LENGTH_SHORT).show()
-                    } else {
-                        Toast.makeText(context, "Could not cancel request", Toast.LENGTH_SHORT).show()
-                    }
-                } catch (e: Exception) {
-                    Toast.makeText(context, "Network error: ${e.message}", Toast.LENGTH_SHORT).show()
-                } finally {
-                    cancellingIds.remove(userId)
-                }
-            }
-        }
-    }
-
-    val handleAction: (String, String) -> Unit = { requestId, action ->
+    val refreshRequests = {
         scope.launch {
-            actioningIds.add(requestId)
+            isLoadingRequests = true
             try {
-                val res = apiService.respondFriendRequest(requestId, action)
-                if (res.isSuccessful) {
-                    pendingRequests.removeAll { it.request_id == requestId }
-                    Toast.makeText(
-                        context,
-                        if (action == "accept") "Friend request accepted!" else "Request declined",
-                        Toast.LENGTH_SHORT
-                    ).show()
+                val res = apiService.getPendingFriendRequests()
+                if (res.isSuccessful && res.body()?.data != null) {
+                    pendingRequests = res.body()!!.data!!
                 }
-            } catch (e: Exception) {
-                // keep row
+            } catch (_: Exception) {}
+            isLoadingRequests = false
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        refreshRequests()
+        scope.launch {
+            val allContacts = contactRepo.getContacts()
+            contactsToInvite = allContacts.filter { !it.isRegistered }
+        }
+    }
+
+    LaunchedEffect(searchQuery) {
+        val q = searchQuery.trim()
+        if (q.length >= 2) {
+            delay(400)
+            isSearching = true
+            try {
+                val response = apiService.searchUsers(q)
+                if (response.isSuccessful) {
+                    val parsed = parseUserSearchResponse(response.body())
+                    searchResults = parsed.nonFriends + parsed.friends
+                } else {
+                    searchResults = emptyList()
+                }
+            } catch (_: Exception) {
+                searchResults = emptyList()
             } finally {
-                actioningIds.remove(requestId)
+                isSearching = false
+            }
+        } else {
+            searchResults = emptyList()
+            isSearching = false
+        }
+    }
+
+    val handleAccept = { req: PendingRequestDto ->
+        scope.launch {
+            try {
+                val r = apiService.respondFriendRequest(req.request_id, "accept")
+                if (r.isSuccessful) {
+                    acceptedUserIds.add(req.request_id)
+                    Toast.makeText(context, "Accepted friend request from ${req.name ?: req.username}", Toast.LENGTH_SHORT).show()
+                }
+            } catch (_: Exception) {
+                Toast.makeText(context, "Failed to accept request", Toast.LENGTH_SHORT).show()
             }
         }
     }
 
-    val isSearchMode = searchQuery.trim().isNotEmpty()
+    val handleShareInvite = {
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, "Hey! Join me on Hushroom for private ephemeral conversations: https://hushroom.app")
+        }
+        context.startActivity(Intent.createChooser(shareIntent, "Invite to Hushroom"))
+    }
 
     Scaffold(
-        containerColor = SurfaceBackground,
+        containerColor = MaterialTheme.colorScheme.surface,
         topBar = {
             TopAppBar(
                 title = {
                     Text(
-                        "ADD FRIENDS",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = OnSurface,
-                        letterSpacing = 1.sp
+                        text = "Add Friends",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .background(MaterialTheme.colorScheme.surfaceContainerLow, CircleShape)
+                    ) {
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "Back",
-                            tint = OnSurface
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = SurfaceBackground
+                    containerColor = MaterialTheme.colorScheme.surface
                 )
             )
         }
-    ) { innerPadding ->
-        Column(
+    ) { paddingValues ->
+        LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
+                .padding(paddingValues)
+                .padding(horizontal = 20.dp),
+            contentPadding = PaddingValues(vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
-            // Search Input Field
-            Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    placeholder = { Text("Search by name or @username...", color = OnSurfaceVariant) },
-                    leadingIcon = {
-                        Icon(
-                            Icons.Default.Search,
-                            contentDescription = null,
-                            tint = PrimaryElectricPurple
-                        )
-                    },
-                    trailingIcon = {
-                        if (isSearching) {
-                            CircularProgressIndicator(
-                                color = PrimaryElectricPurple,
-                                modifier = Modifier.size(20.dp),
-                                strokeWidth = 2.dp
-                            )
-                        } else if (searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { searchQuery = "" }) {
-                                Icon(
-                                    Icons.Default.Clear,
-                                    contentDescription = "Clear",
-                                    tint = OnSurfaceVariant
-                                )
-                            }
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = PrimaryElectricPurple,
-                        unfocusedBorderColor = OutlineColor,
-                        focusedContainerColor = SurfaceContainer,
-                        unfocusedContainerColor = SurfaceContainer,
-                        focusedTextColor = OnSurface,
-                        unfocusedTextColor = OnSurface
+            // Search Input
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow, CircleShape)
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Search,
+                        contentDescription = "Search",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
                     )
-                )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        modifier = Modifier.weight(1f),
+                        placeholder = {
+                            Text(
+                                "Search by name or @username...",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        },
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = Color.Transparent,
+                            unfocusedContainerColor = Color.Transparent,
+                            focusedBorderColor = Color.Transparent,
+                            unfocusedBorderColor = Color.Transparent,
+                            focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                            unfocusedTextColor = MaterialTheme.colorScheme.onSurface
+                        )
+                    )
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { searchQuery = "" }, modifier = Modifier.size(20.dp)) {
+                            Icon(
+                                imageVector = Icons.Default.Clear,
+                                contentDescription = "Clear",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
             }
 
-            if (isSearchMode) {
-                // Search Results Mode
-                if (isSearching && nonFriends.isEmpty() && friends.isEmpty()) {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        CircularProgressIndicator(color = PrimaryElectricPurple)
+            // Search Results Section
+            if (searchQuery.length >= 2) {
+                item {
+                    Text(
+                        text = "Search Results",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+
+                if (isSearching) {
+                    item {
+                        Box(modifier = Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                } else if (searchResults.isEmpty()) {
+                    item {
+                        Text(
+                            text = "No users found matching \"$searchQuery\"",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 } else {
-                    LazyColumn(
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        // Section: SEARCH RESULTS
-                        item {
+                    items(searchResults) { user ->
+                        SearchResultUserRow(
+                            user = user,
+                            onRequestSent = {
+                                Toast.makeText(context, "Friend request sent!", Toast.LENGTH_SHORT).show()
+                            }
+                        )
+                    }
+                }
+            } else {
+                // Pending Requests Section
+                if (pendingRequests.isNotEmpty()) {
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             Text(
-                                text = "SUGGESTED PEOPLE",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = OnSurfaceVariant,
-                                letterSpacing = 0.8.sp,
-                                modifier = Modifier.padding(vertical = 4.dp)
+                                text = "Pending Requests",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface
                             )
+                            Surface(
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                shape = CircleShape
+                            ) {
+                                Text(
+                                    text = "${pendingRequests.size}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                )
+                            }
                         }
+                    }
 
-                        if (nonFriends.isEmpty() && hasSearched) {
-                            item {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 16.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = "No new people found",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = OnSurfaceVariant
+                    item {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            shape = RoundedCornerShape(20.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                pendingRequests.forEach { req ->
+                                    val isAccepted = acceptedUserIds.contains(req.request_id)
+                                    PendingRequestRow(
+                                        request = req,
+                                        isAccepted = isAccepted,
+                                        onAccept = { handleAccept(req) }
                                     )
                                 }
-                            }
-                        } else {
-                            itemsIndexed(nonFriends, key = { index, user -> if (user.user_id.isNotBlank()) "nf_${user.user_id}" else "nf_idx_$index" }) { _, user ->
-                                val isRequested = (user.user_id.isNotBlank() && sentRequests.contains(user.user_id)) || user.relationship == "pending_sent"
-                                val isSending = user.user_id.isNotBlank() && sendingIds.contains(user.user_id)
-                                val isCancelling = user.user_id.isNotBlank() && cancellingIds.contains(user.user_id)
-                                val isAlreadyFriend = user.relationship == "friends"
-                                val isPendingReceived = user.relationship == "pending_received"
-
-                                SearchUserRow(
-                                    user = user,
-                                    isSending = isSending,
-                                    isCancelling = isCancelling,
-                                    isRequested = isRequested,
-                                    isAlreadyFriend = isAlreadyFriend,
-                                    isPendingReceived = isPendingReceived,
-                                    onSendRequest = { handleSendRequest(user.user_id) },
-                                    onCancelRequest = { handleCancelRequest(user.user_id) },
-                                    onUserClick = { if (user.user_id.isNotBlank()) onNavigateToFriendProfile(user.user_id) }
-                                )
-                            }
-
-                            if (hasMore) {
-                                item {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(vertical = 8.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        if (isLoadingMore) {
-                                            CircularProgressIndicator(
-                                                color = PrimaryElectricPurple,
-                                                modifier = Modifier.size(24.dp)
-                                            )
-                                        } else {
-                                            OutlinedButton(
-                                                onClick = loadMore,
-                                                shape = RoundedCornerShape(20.dp),
-                                                colors = ButtonDefaults.outlinedButtonColors(
-                                                    contentColor = PrimaryElectricPurple
-                                                )
-                                            ) {
-                                                Text("View More", fontWeight = FontWeight.SemiBold)
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        // Section: ALREADY FRIENDS
-                        if (friends.isNotEmpty()) {
-                            item {
-                                Spacer(modifier = Modifier.height(12.dp))
-                                Text(
-                                    text = "ALREADY FRIENDS",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = OnSurfaceVariant,
-                                    letterSpacing = 0.8.sp,
-                                    modifier = Modifier.padding(vertical = 4.dp)
-                                )
-                            }
-
-                            itemsIndexed(friends, key = { index, user -> if (user.user_id.isNotBlank()) "fr_${user.user_id}" else "fr_idx_$index" }) { _, user ->
-                                SearchUserRow(
-                                    user = user,
-                                    isSending = false,
-                                    isRequested = false,
-                                    isAlreadyFriend = true,
-                                    isPendingReceived = false,
-                                    onSendRequest = {},
-                                    onUserClick = { if (user.user_id.isNotBlank()) onNavigateToFriendProfile(user.user_id) }
-                                )
                             }
                         }
                     }
                 }
-            } else {
-                // Default Mode when opening Add Friends: Pending Requests -> Suggestions -> Invite to Hushroom
-                LazyColumn(
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    // -------------------------------------------------------------
-                    // 1. PENDING REQUESTS
-                    // -------------------------------------------------------------
-                    item {
-                        Text(
-                            text = "PENDING REQUESTS",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = OnSurfaceVariant,
-                            letterSpacing = 0.8.sp,
-                            modifier = Modifier.padding(vertical = 4.dp)
-                        )
-                    }
 
-                    if (pendingLoading) {
-                        item {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 16.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                CircularProgressIndicator(color = PrimaryElectricPurple, modifier = Modifier.size(24.dp))
-                            }
-                        }
-                    } else if (pendingRequests.isEmpty()) {
-                        item {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(SurfaceContainer.copy(alpha = 0.5f))
-                                    .padding(14.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "No pending friend requests",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = OnSurfaceVariant.copy(alpha = 0.7f)
-                                )
-                            }
-                        }
-                    } else {
-                        val uniquePending = pendingRequests.distinctBy { it.request_id }
-                        items(uniquePending, key = { "pending_${it.request_id}" }) { req ->
-                            val isActioning = actioningIds.contains(req.request_id)
-                            PendingRequestRow(
-                                request = req,
-                                isActioning = isActioning,
-                                onAccept = { handleAction(req.request_id, "accept") },
-                                onDeny = { handleAction(req.request_id, "reject") },
-                                onUserClick = { req.from_user_id?.let { id -> onNavigateToFriendProfile(id) } }
+                // Suggestions Section
+                item {
+                    Text(
+                        text = "Suggestions",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                item {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        shape = RoundedCornerShape(20.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier.padding(24.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "No new suggestions right now",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
+                }
 
-                    // -------------------------------------------------------------
-                    // 2. SUGGESTIONS
-                    // -------------------------------------------------------------
-                    item {
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Text(
-                            text = "SUGGESTIONS",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = OnSurfaceVariant,
-                            letterSpacing = 0.8.sp,
-                            modifier = Modifier.padding(vertical = 4.dp)
-                        )
-                    }
+                // Invite Section
+                item {
+                    Text(
+                        text = "Invite to Hushroom",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
 
-                    if (suggestionsLoading) {
-                        item {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 16.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                CircularProgressIndicator(color = PrimaryElectricPurple, modifier = Modifier.size(24.dp))
-                            }
-                        }
-                    } else if (suggestions.isEmpty()) {
-                        item {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(SurfaceContainer.copy(alpha = 0.5f))
-                                    .padding(14.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "No suggestions right now",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = OnSurfaceVariant.copy(alpha = 0.7f)
+                // Share Invite Link Card
+                item {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(20.dp),
+                        color = Color.Transparent
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(
+                                    Brush.horizontalGradient(
+                                        listOf(
+                                            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
+                                            MaterialTheme.colorScheme.surfaceVariant,
+                                            MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.6f)
+                                        )
+                                    ),
+                                    RoundedCornerShape(20.dp)
                                 )
-                            }
-                        }
-                    } else {
-                        itemsIndexed(
-                            suggestions,
-                            key = { index, user -> if (user.user_id.isNotBlank()) "sug_${user.user_id}" else "sug_idx_$index" }
-                        ) { _, user ->
-                            val isRequested = (user.user_id.isNotBlank() && sentRequests.contains(user.user_id)) || user.relationship == "pending_sent"
-                            val isSending = user.user_id.isNotBlank() && sendingIds.contains(user.user_id)
-                            val isCancelling = user.user_id.isNotBlank() && cancellingIds.contains(user.user_id)
-                            val isAlreadyFriend = user.relationship == "friends"
-                            val isPendingReceived = user.relationship == "pending_received"
-
-                            SearchUserRow(
-                                user = user,
-                                isSending = isSending,
-                                isCancelling = isCancelling,
-                                isRequested = isRequested,
-                                isAlreadyFriend = isAlreadyFriend,
-                                isPendingReceived = isPendingReceived,
-                                onSendRequest = { handleSendRequest(user.user_id) },
-                                onCancelRequest = { handleCancelRequest(user.user_id) },
-                                onUserClick = { if (user.user_id.isNotBlank()) onNavigateToFriendProfile(user.user_id) }
-                            )
-                        }
-                    }
-
-                    // -------------------------------------------------------------
-                    // 3. INVITE TO HUSHROOM
-                    // -------------------------------------------------------------
-                    item {
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Text(
-                            text = "INVITE TO HUSHROOM",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = OnSurfaceVariant,
-                            letterSpacing = 0.8.sp,
-                            modifier = Modifier.padding(vertical = 4.dp)
-                        )
-                    }
-
-                    // Share Link Banner
-                    item {
-                        InviteBannerCard(
-                            onShare = {
-                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                    type = "text/plain"
-                                    putExtra(Intent.EXTRA_TEXT, "Join me on Hushroom — where presence matters! https://hushroom.com/invite")
-                                }
-                                context.startActivity(Intent.createChooser(shareIntent, "Invite Friends to Hushroom"))
-                            }
-                        )
-                    }
-
-                    if (contactsLoading) {
-                        item {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 16.dp),
-                                contentAlignment = Alignment.Center
+                                .padding(16.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                CircularProgressIndicator(color = PrimaryElectricPurple, modifier = Modifier.size(24.dp))
-                            }
-                        }
-                    } else {
-                        val uniqueUnregistered = unregisteredContacts.distinctBy { it.id }
-                        items(
-                            items = uniqueUnregistered,
-                            key = { "invite_${it.id}" }
-                        ) { contact ->
-                            InviteContactRow(
-                                contact = contact,
-                                onInvite = {
-                                    try {
-                                        val smsIntent = Intent(Intent.ACTION_SENDTO).apply {
-                                            data = Uri.parse("smsto:${contact.phone}")
-                                            putExtra("sms_body", "Join me on Hushroom — where presence matters! https://hushroom.com/invite")
-                                        }
-                                        context.startActivity(smsIntent)
-                                    } catch (e: Exception) {
-                                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                            type = "text/plain"
-                                            putExtra(Intent.EXTRA_TEXT, "Join me on Hushroom — where presence matters! https://hushroom.com/invite")
-                                        }
-                                        context.startActivity(Intent.createChooser(shareIntent, "Invite ${contact.name}"))
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .background(MaterialTheme.colorScheme.surface, CircleShape),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Share,
+                                            contentDescription = "Share",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                    Column {
+                                        Text(
+                                            text = "Share Invite Link",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = "Invite via SMS, WhatsApp, or socials",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
                                     }
                                 }
-                            )
+
+                                Button(
+                                    onClick = { handleShareInvite() },
+                                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                                    shape = CircleShape
+                                ) {
+                                    Text("Share", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimary)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Phone Contacts to Invite
+                if (contactsToInvite.isNotEmpty()) {
+                    item {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            shape = RoundedCornerShape(20.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                contactsToInvite.take(10).forEach { contact ->
+                                    InviteContactRow(
+                                        contact = contact,
+                                        onInvite = {
+                                            val smsIntent = Intent(Intent.ACTION_VIEW).apply {
+                                                data = Uri.parse("sms:${contact.phone}")
+                                                putExtra("sms_body", "Hey ${contact.name}! Join me on Hushroom: https://hushroom.app")
+                                            }
+                                            context.startActivity(smsIntent)
+                                        }
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -759,159 +468,71 @@ fun AddFriendsScreen(
 }
 
 @Composable
-fun SearchUserRow(
+fun SearchResultUserRow(
     user: SearchUserDto,
-    isSending: Boolean,
-    isCancelling: Boolean = false,
-    isRequested: Boolean,
-    isAlreadyFriend: Boolean,
-    isPendingReceived: Boolean,
-    onSendRequest: () -> Unit,
-    onCancelRequest: () -> Unit = {},
-    onUserClick: () -> Unit = {}
+    onRequestSent: () -> Unit
 ) {
-    val name = user.name.takeIf { !it.isNullOrBlank() } ?: user.username
-    val handle = "@${user.username}"
+    val apiService = HushroomApp.instance.apiClient.apiService
+    val scope = rememberCoroutineScope()
+    var requestSent by remember { mutableStateOf(false) }
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(SurfaceContainer)
-            .border(1.dp, OutlineColor, RoundedCornerShape(14.dp))
-            .padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
     ) {
-        // Thumbnail avatar
-        Box(
+        Row(
             modifier = Modifier
-                .size(44.dp)
-                .clip(CircleShape)
-                .background(SurfaceContainerHigh)
-                .border(1.dp, PrimaryElectricPurple.copy(alpha = 0.4f), CircleShape)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null
-                ) { onUserClick() },
-            contentAlignment = Alignment.Center
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            if (!user.profile_pic_url.isNullOrBlank()) {
-                AsyncImage(
-                    model = user.profile_pic_url,
-                    contentDescription = name,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else {
-                Text(
-                    text = name.take(1).uppercase(),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = PrimaryElectricPurple
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.width(12.dp))
-
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null
-                ) { onUserClick() }
-        ) {
-            Text(
-                text = name,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Bold,
-                color = OnSurface
-            )
-            Text(
-                text = handle,
-                style = MaterialTheme.typography.bodySmall,
-                color = SecondaryCyan
-            )
-        }
-
-        when {
-            isSending || isCancelling -> {
-                CircularProgressIndicator(
-                    color = PrimaryElectricPurple,
-                    modifier = Modifier.size(20.dp),
-                    strokeWidth = 2.dp
-                )
-            }
-            isAlreadyFriend -> {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                val initial = (user.name ?: user.username).firstOrNull()?.uppercase() ?: "U"
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(TertiaryNeonGreen.copy(alpha = 0.15f))
-                        .border(1.dp, TertiaryNeonGreen.copy(alpha = 0.4f), RoundedCornerShape(20.dp))
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                        .size(44.dp)
+                        .background(MaterialTheme.colorScheme.surfaceVariant, CircleShape),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            Icons.Default.Check,
-                            contentDescription = null,
-                            tint = TertiaryNeonGreen,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            "Friends",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = TertiaryNeonGreen
-                        )
+                    Text(text = initial, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                }
+
+                Column {
+                    Text(text = user.name ?: user.username, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                    Text(text = "@${user.username}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+
+            Button(
+                onClick = {
+                    if (!requestSent) {
+                        scope.launch {
+                            try {
+                                val res = apiService.sendFriendRequest(FriendRequestSendRequest(toUserId = user.user_id))
+                                if (res.isSuccessful) {
+                                    requestSent = true
+                                    onRequestSent()
+                                }
+                            } catch (_: Exception) {}
+                        }
                     }
-                }
-            }
-            isRequested -> {
-                OutlinedButton(
-                    onClick = onCancelRequest,
-                    shape = RoundedCornerShape(20.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = ErrorNeon
-                    ),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, ErrorNeon.copy(alpha = 0.6f))
-                ) {
-                    Text("Cancel Request", fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                }
-            }
-            isPendingReceived -> {
-                Button(
-                    onClick = onSendRequest,
-                    shape = RoundedCornerShape(20.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = SecondaryCyan,
-                        contentColor = SurfaceBackground
-                    )
-                ) {
-                    Text("Respond ↑", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                }
-            }
-            else -> {
-                Button(
-                    onClick = onSendRequest,
-                    shape = RoundedCornerShape(20.dp),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = PrimaryElectricPurple,
-                        contentColor = SurfaceBackground
-                    )
-                ) {
-                    Icon(
-                        Icons.Default.PersonAdd,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Add", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                }
+                },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (requestSent) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.primary
+                ),
+                shape = CircleShape
+            ) {
+                Text(
+                    text = if (requestSent) "Sent" else "Add",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (requestSent) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onPrimary
+                )
             }
         }
     }
@@ -920,168 +541,58 @@ fun SearchUserRow(
 @Composable
 fun PendingRequestRow(
     request: PendingRequestDto,
-    isActioning: Boolean,
-    onAccept: () -> Unit,
-    onDeny: () -> Unit,
-    onUserClick: () -> Unit = {}
+    isAccepted: Boolean,
+    onAccept: () -> Unit
 ) {
-    val name = request.name.takeIf { !it.isNullOrBlank() } ?: request.username ?: "Unknown User"
-    val handle = if (!request.username.isNullOrBlank()) "@${request.username}" else ""
+    val initial = (request.name ?: request.username ?: "N").firstOrNull()?.uppercase() ?: "N"
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(SurfaceContainer)
-            .border(1.dp, OutlineColor, RoundedCornerShape(14.dp))
-            .padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
     ) {
-        Box(
+        Row(
             modifier = Modifier
-                .size(44.dp)
-                .clip(CircleShape)
-                .background(SurfaceContainerHigh)
-                .border(1.dp, PrimaryElectricPurple.copy(alpha = 0.4f), CircleShape)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null
-                ) { onUserClick() },
-            contentAlignment = Alignment.Center
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            if (!request.profile_pic_url.isNullOrBlank()) {
-                AsyncImage(
-                    model = request.profile_pic_url,
-                    contentDescription = name,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else {
-                Text(
-                    text = name.take(1).uppercase(),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = PrimaryElectricPurple
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.width(12.dp))
-
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null
-                ) { onUserClick() }
-        ) {
-            Text(
-                text = name,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Bold,
-                color = OnSurface
-            )
-            if (handle.isNotEmpty()) {
-                Text(
-                    text = handle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = SecondaryCyan
-                )
-            }
-        }
-
-        if (isActioning) {
-            CircularProgressIndicator(
-                color = PrimaryElectricPurple,
-                modifier = Modifier.size(20.dp),
-                strokeWidth = 2.dp
-            )
-        } else {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Button(
-                    onClick = onAccept,
-                    shape = RoundedCornerShape(18.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = PrimaryElectricPurple,
-                        contentColor = SurfaceBackground
-                    )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Text("Accept", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text(text = initial, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
                 }
 
-                OutlinedButton(
-                    onClick = onDeny,
-                    shape = RoundedCornerShape(18.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = OnSurfaceVariant
-                    )
-                ) {
-                    Text("Deny", fontSize = 12.sp)
+                Column {
+                    Text(text = request.name ?: request.username ?: "User", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                    if (!request.username.isNullOrBlank()) {
+                        Text(text = "@${request.username}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
-        }
-    }
-}
 
-@Composable
-fun InviteBannerCard(
-    onShare: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(SurfaceContainer)
-            .border(1.dp, PrimaryElectricPurple.copy(alpha = 0.3f), RoundedCornerShape(14.dp))
-            .padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .clip(CircleShape)
-                .background(PrimaryElectricPurple.copy(alpha = 0.15f)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                Icons.Default.Share,
-                contentDescription = null,
-                tint = PrimaryElectricPurple,
-                modifier = Modifier.size(22.dp)
-            )
-        }
-
-        Spacer(modifier = Modifier.width(12.dp))
-
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = "Share Invite Link",
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Bold,
-                color = OnSurface
-            )
-            Text(
-                text = "Invite friends via SMS, WhatsApp, or Socials",
-                style = MaterialTheme.typography.bodySmall,
-                color = OnSurfaceVariant
-            )
-        }
-
-        Spacer(modifier = Modifier.width(8.dp))
-
-        Button(
-            onClick = onShare,
-            shape = RoundedCornerShape(20.dp),
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = PrimaryElectricPurple,
-                contentColor = SurfaceBackground
-            )
-        ) {
-            Text("Share", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Button(
+                onClick = onAccept,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (isAccepted) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.primary
+                ),
+                shape = CircleShape
+            ) {
+                Text(
+                    text = if (isAccepted) "Added" else "Accept",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (isAccepted) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onPrimary
+                )
+            }
         }
     }
 }
@@ -1091,73 +602,53 @@ fun InviteContactRow(
     contact: Contact,
     onInvite: () -> Unit
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(SurfaceContainer)
-            .border(1.dp, OutlineColor, RoundedCornerShape(14.dp))
-            .padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically
+    val initial = contact.name.firstOrNull()?.uppercase() ?: "A"
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
     ) {
-        Box(
+        Row(
             modifier = Modifier
-                .size(44.dp)
-                .clip(CircleShape)
-                .background(SurfaceContainerHigh)
-                .border(1.dp, OutlineColor, CircleShape),
-            contentAlignment = Alignment.Center
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            if (!contact.avatarUrl.isNullOrBlank()) {
-                AsyncImage(
-                    model = contact.avatarUrl,
-                    contentDescription = contact.name,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else {
-                Text(
-                    text = contact.name.take(1).uppercase(),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = SecondaryCyan
-                )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .background(MaterialTheme.colorScheme.surfaceVariant, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(text = initial, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                }
+
+                Column {
+                    Text(text = contact.name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                    Text(text = contact.phone, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
-        }
 
-        Spacer(modifier = Modifier.width(12.dp))
-
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = contact.name,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Bold,
-                color = OnSurface
-            )
-            Text(
-                text = contact.phone,
-                style = MaterialTheme.typography.bodySmall,
-                color = OnSurfaceVariant
-            )
-        }
-
-        OutlinedButton(
-            onClick = onInvite,
-            shape = RoundedCornerShape(20.dp),
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-            colors = ButtonDefaults.outlinedButtonColors(
-                contentColor = SecondaryCyan
-            ),
-            border = androidx.compose.foundation.BorderStroke(1.dp, SecondaryCyan.copy(alpha = 0.6f))
-        ) {
-            Icon(
-                Icons.Default.Share,
-                contentDescription = null,
-                modifier = Modifier.size(14.dp),
-                tint = SecondaryCyan
-            )
-            Spacer(modifier = Modifier.width(4.dp))
-            Text("Invite", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Button(
+                onClick = onInvite,
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                shape = CircleShape
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(imageVector = Icons.Default.Share, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.size(14.dp))
+                    Text("Invite", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                }
+            }
         }
     }
 }

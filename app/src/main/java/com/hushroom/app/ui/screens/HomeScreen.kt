@@ -10,11 +10,6 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -40,11 +35,11 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.GroupAdd
+import androidx.compose.material.icons.filled.MeetingRoom
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Send
-import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -81,6 +76,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -93,17 +89,9 @@ import coil.request.ImageRequest
 import com.hushroom.app.HushroomApp
 import com.hushroom.app.data.model.Contact
 import com.hushroom.app.data.model.GroupChat
-import com.hushroom.app.ui.theme.OnPrimary
-import com.hushroom.app.ui.theme.OnSurface
-import com.hushroom.app.ui.theme.OnSurfaceVariant
-import com.hushroom.app.ui.theme.OutlineColor
-import com.hushroom.app.ui.theme.PrimaryContainer
-import com.hushroom.app.ui.theme.PrimaryElectricPurple
-import com.hushroom.app.ui.theme.SecondaryCyan
-import com.hushroom.app.ui.theme.SurfaceBackground
-import com.hushroom.app.ui.theme.SurfaceContainer
-import com.hushroom.app.ui.theme.SurfaceContainerHigh
-import com.hushroom.app.ui.theme.TertiaryNeonGreen
+import com.hushroom.app.ui.theme.HushroomOnPresenceContainer
+import com.hushroom.app.ui.theme.HushroomPresence
+import com.hushroom.app.ui.theme.HushroomPresenceContainer
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -137,6 +125,8 @@ fun formatTimeAgo(timestamp: Long): String {
     return sdf.format(Date(timestamp))
 }
 
+enum class RoomFilter { ALL, FRIENDS, GROUPS }
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
@@ -154,18 +144,17 @@ fun HomeScreen(
     val socketService = app.socketService
     val sessionManager = app.sessionManager
 
-    val isSocketConnected by socketService.isConnected.collectAsState()
     val onlineUserIds by socketService.onlineUserIds.collectAsState()
 
     var contacts by remember { mutableStateOf<List<Contact>>(emptyList()) }
     var groupChats by remember { mutableStateOf<List<GroupChat>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
     var searchQuery by remember { mutableStateOf("") }
+    var selectedFilter by remember { mutableStateOf(RoomFilter.ALL) }
     val selectedContacts = remember { mutableStateListOf<Contact>() }
 
     var showSettingsDialog by remember { mutableStateOf(false) }
 
-    // Permission state
     var hasContactsPermission by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(
@@ -222,7 +211,6 @@ fun HomeScreen(
         }
     }
 
-    // Refresh groups on real-time activation or incoming message
     LaunchedEffect(Unit) {
         scope.launch {
             socketService.groupActivatedFlow.collect {
@@ -240,7 +228,6 @@ fun HomeScreen(
         }
     }
 
-    // Build unified home items (Friends 1-on-1 + Group Chats)
     val registeredContacts = remember(contacts) {
         contacts.filter { it.isRegistered }
     }
@@ -248,7 +235,6 @@ fun HomeScreen(
     val allHomeItems = remember(registeredContacts, groupChats, onlineUserIds) {
         val items = mutableListOf<HomeChatItem>()
 
-        // 1. Group Chats
         for (g in groupChats) {
             val lastInteraction = g.lastInteractionTime.coerceAtLeast(contactRepo.getLastInteraction(g.id))
             val lastPreview = g.lastMessagePreview ?: contactRepo.getLastMessagePreview(g.id)
@@ -260,12 +246,11 @@ fun HomeScreen(
                     groupChat = g,
                     lastInteractionTime = lastInteraction,
                     lastMessagePreview = lastPreview,
-                    subtitleText = ""
+                    subtitleText = "Group"
                 )
             )
         }
 
-        // 2. Direct 1-on-1 Registered Friends
         for (c in registeredContacts) {
             val contactKey = c.userId ?: c.id
             val lastInteraction = contactRepo.getLastInteraction(contactKey)
@@ -281,22 +266,23 @@ fun HomeScreen(
                     isOnline = isUserOnline,
                     lastInteractionTime = lastInteraction,
                     lastMessagePreview = lastPreview,
-                    subtitleText = ""
+                    subtitleText = null
                 )
             )
         }
 
-        // Arrange in DECREASING activity of last interaction (most recent first)
         items.sortedByDescending { it.lastInteractionTime }
     }
 
-    // Filter home items by search query
-    val filteredHomeItems = remember(allHomeItems, searchQuery) {
+    val filteredHomeItems = remember(allHomeItems, searchQuery, selectedFilter) {
         val q = searchQuery.trim().lowercase()
-        if (q.isEmpty()) {
-            allHomeItems
-        } else {
-            allHomeItems.filter { item ->
+        allHomeItems.filter { item ->
+            val matchesFilter = when (selectedFilter) {
+                RoomFilter.ALL -> true
+                RoomFilter.FRIENDS -> !item.isGroup
+                RoomFilter.GROUPS -> item.isGroup
+            }
+            val matchesQuery = if (q.isEmpty()) true else {
                 if (item.isGroup) {
                     item.title.lowercase().contains(q) ||
                             (item.groupChat?.memberNames?.any { it.lowercase().contains(q) } == true)
@@ -306,10 +292,14 @@ fun HomeScreen(
                             (item.contact?.username?.lowercase()?.contains(q) == true)
                 }
             }
+            matchesFilter && matchesQuery
         }
     }
 
-    // Auto-Group Creation Handler
+    val liveFriends = remember(allHomeItems) {
+        allHomeItems.filter { !it.isGroup && it.isOnline }
+    }
+
     val handleStartChat = {
         if (selectedContacts.size == 1) {
             val contact = selectedContacts.first()
@@ -319,7 +309,6 @@ fun HomeScreen(
                 onNavigateToChat(momentId, contact.name, false)
             }
         } else if (selectedContacts.size > 1) {
-            // Create group chat or open existing matching group
             scope.launch {
                 val fallbackTitle = selectedContacts.take(3).joinToString(", ") { it.name } +
                         if (selectedContacts.size > 3) " +${selectedContacts.size - 3}" else ""
@@ -333,13 +322,14 @@ fun HomeScreen(
     }
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = MaterialTheme.colorScheme.surface,
         floatingActionButton = {
             if (selectedContacts.isNotEmpty()) {
                 ExtendedFloatingActionButton(
                     onClick = { handleStartChat() },
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,
+                    shape = CircleShape,
                     icon = {
                         Icon(
                             if (selectedContacts.size > 1) Icons.Default.GroupAdd else Icons.Default.Send,
@@ -363,102 +353,135 @@ fun HomeScreen(
                 .fillMaxSize()
                 .padding(paddingValues)
         ) {
-            // Top Header
+            // Top App Header
             TopHeader(
                 onProfileClick = onNavigateToProfile,
-                onAddFriendsClick = onNavigateToAddFriends
+                onAddFriendsClick = onNavigateToAddFriends,
+                userAvatarUrl = null
             )
 
-            // Search Box
-            SearchBox(
-                query = searchQuery,
-                onQueryChange = { searchQuery = it },
-                onClear = { searchQuery = "" }
-            )
-
-            // Selected Contacts Chips
-            AnimatedVisibility(
-                visible = selectedContacts.isNotEmpty(),
-                enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically()
+            // Main Content Container
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                SelectedContactsBar(
-                    selected = selectedContacts,
-                    onRemove = { selectedContacts.remove(it) },
-                    onStartGroup = { handleStartChat() }
+                // Search Box
+                SearchBox(
+                    query = searchQuery,
+                    onQueryChange = { searchQuery = it },
+                    onClear = { searchQuery = "" }
                 )
-            }
 
-            // Permission banner
-            if (!hasContactsPermission) {
-                PermissionBanner(
-                    onGrant = { permissionLauncher.launch(Manifest.permission.READ_CONTACTS) }
-                )
-            }
-
-            // Home List
-            if (isLoading) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                // Selected Contacts Bar
+                AnimatedVisibility(
+                    visible = selectedContacts.isNotEmpty(),
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically()
+                ) {
+                    SelectedContactsBar(
+                        selected = selectedContacts,
+                        onRemove = { selectedContacts.remove(it) }
+                    )
                 }
-            } else {
-                if (filteredHomeItems.isEmpty()) {
+
+                // Permission Banner
+                if (!hasContactsPermission) {
+                    PermissionBanner(
+                        onGrant = { permissionLauncher.launch(Manifest.permission.READ_CONTACTS) }
+                    )
+                }
+
+                // Around Now Presence Strip
+                AroundNowSection(
+                    liveFriends = liveFriends,
+                    allHomeItems = allHomeItems,
+                    onItemClick = { item ->
+                        if (item.isGroup) {
+                            onNavigateToChat(item.id, item.title, true)
+                        } else if (item.contact != null) {
+                            scope.launch {
+                                val momentId = contactRepo.resolveDirectMoment(item.contact)
+                                onNavigateToChat(momentId, item.contact.name, false)
+                            }
+                        }
+                    }
+                )
+
+                // Rooms Header & Filter Pills
+                RoomsHeaderSection(
+                    selectedFilter = selectedFilter,
+                    onFilterSelect = { selectedFilter = it }
+                )
+
+                // Rooms / Chat List
+                if (isLoading) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                    }
+                } else if (filteredHomeItems.isEmpty()) {
                     EmptyState(
                         message = if (searchQuery.isNotEmpty())
-                            "No matching friends or group chats found"
+                            "No friends or rooms match that search."
                         else
-                            "No conversations yet. Connect with friends or create a group chat!"
+                            "No conversations yet. Connect with friends or create a group room!"
                     )
                 } else {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        shape = RoundedCornerShape(20.dp)
                     ) {
-                        itemsIndexed(
-                            items = filteredHomeItems,
-                            key = { index, item -> "home_${item.isGroup}_${item.id}_$index" }
-                        ) { _, item ->
-                            val contact = item.contact
-                            val isSelected = contact != null && selectedContacts.contains(contact)
+                        LazyColumn(
+                            modifier = Modifier.padding(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            itemsIndexed(
+                                items = filteredHomeItems,
+                                key = { index, item -> "home_${item.isGroup}_${item.id}_$index" }
+                            ) { _, item ->
+                                val contact = item.contact
+                                val isSelected = contact != null && selectedContacts.contains(contact)
 
-                            HomeChatItemCard(
-                                item = item,
-                                isSelected = isSelected,
-                                onItemClick = {
-                                    if (selectedContacts.isNotEmpty()) {
+                                HomeChatItemRow(
+                                    item = item,
+                                    isSelected = isSelected,
+                                    onItemClick = {
+                                        if (selectedContacts.isNotEmpty()) {
+                                            if (contact != null) {
+                                                if (isSelected) selectedContacts.remove(contact)
+                                                else selectedContacts.add(contact)
+                                            }
+                                        } else {
+                                            if (item.isGroup) {
+                                                onNavigateToChat(item.id, item.title, true)
+                                            } else if (contact != null) {
+                                                scope.launch {
+                                                    val momentId = contactRepo.resolveDirectMoment(contact)
+                                                    onNavigateToChat(momentId, contact.name, false)
+                                                }
+                                            }
+                                        }
+                                    },
+                                    onAvatarClick = {
+                                        if (item.isGroup) {
+                                            onNavigateToGroupDetails(item.id)
+                                        } else {
+                                            val fId = contact?.userId ?: contact?.id ?: item.id
+                                            if (fId.isNotBlank()) {
+                                                onNavigateToFriendProfile(fId)
+                                            }
+                                        }
+                                    },
+                                    onToggleSelect = {
                                         if (contact != null) {
                                             if (isSelected) selectedContacts.remove(contact)
                                             else selectedContacts.add(contact)
                                         }
-                                    } else {
-                                        if (item.isGroup) {
-                                            onNavigateToChat(item.id, item.title, true)
-                                        } else if (contact != null) {
-                                            scope.launch {
-                                                val momentId = contactRepo.resolveDirectMoment(contact)
-                                                onNavigateToChat(momentId, contact.name, false)
-                                            }
-                                        }
                                     }
-                                },
-                                onAvatarClick = {
-                                    if (item.isGroup) {
-                                        onNavigateToGroupDetails(item.id)
-                                    } else {
-                                        val fId = contact?.userId ?: contact?.id ?: item.id
-                                        if (fId.isNotBlank()) {
-                                            onNavigateToFriendProfile(fId)
-                                        }
-                                    }
-                                },
-                                onToggleSelect = {
-                                    if (contact != null) {
-                                        if (isSelected) selectedContacts.remove(contact)
-                                        else selectedContacts.add(contact)
-                                    }
-                                }
-                            )
+                                )
+                            }
                         }
                     }
                 }
@@ -487,7 +510,8 @@ fun HomeScreen(
 @Composable
 fun TopHeader(
     onProfileClick: () -> Unit,
-    onAddFriendsClick: () -> Unit
+    onAddFriendsClick: () -> Unit,
+    userAvatarUrl: String? = null
 ) {
     Row(
         modifier = Modifier
@@ -498,54 +522,94 @@ fun TopHeader(
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Profile Icon with Glassy Purple Border
+            // Gradient border avatar
             Box(
                 modifier = Modifier
-                    .size(42.dp)
+                    .size(44.dp)
+                    .clip(CircleShape)
                     .background(
-                        MaterialTheme.colorScheme.primaryContainer,
-                        CircleShape
+                        Brush.sweepGradient(
+                            listOf(
+                                MaterialTheme.colorScheme.secondaryContainer,
+                                MaterialTheme.colorScheme.surfaceVariant,
+                                MaterialTheme.colorScheme.tertiaryContainer,
+                                MaterialTheme.colorScheme.secondaryContainer
+                            )
+                        )
                     )
-                    .border(1.5.dp, com.hushroom.app.ui.theme.GlassBorderStroke, CircleShape)
+                    .padding(2.dp)
                     .clickable { onProfileClick() },
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = Icons.Default.Person,
-                    contentDescription = "Profile",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(22.dp)
-                )
+                if (!userAvatarUrl.isNullOrBlank()) {
+                    SubcomposeAsyncImage(
+                        model = ImageRequest.Builder(LocalContext.current)
+                            .data(userAvatarUrl)
+                            .crossfade(true)
+                            .build(),
+                        contentDescription = "Profile",
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(CircleShape),
+                        contentScale = ContentScale.Crop,
+                        error = {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(MaterialTheme.colorScheme.surface, CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Person,
+                                    contentDescription = "Profile",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.surface, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Person,
+                            contentDescription = "Profile",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
             }
 
-            // Styled App Name with Launch-ready typography
+            // Wordmark Title
             Text(
                 text = "Hushroom",
                 style = TextStyle(
-                    color = MaterialTheme.colorScheme.primary,
+                    fontFamily = FontFamily.Serif,
+                    fontWeight = FontWeight.SemiBold,
                     fontSize = 26.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = (-0.6).sp
+                    color = MaterialTheme.colorScheme.onSurface,
+                    letterSpacing = (-0.3).sp
                 )
             )
         }
 
-        Box(
+        // Add Friends Icon Button
+        IconButton(
+            onClick = onAddFriendsClick,
             modifier = Modifier
                 .size(40.dp)
-                .background(
-                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
-                    CircleShape
-                )
-                .border(1.dp, com.hushroom.app.ui.theme.GlassBorderStroke, CircleShape)
-                .clickable { onAddFriendsClick() },
-            contentAlignment = Alignment.Center
+                .background(MaterialTheme.colorScheme.surfaceContainerLow, CircleShape)
         ) {
             Icon(
                 Icons.Default.PersonAdd,
-                contentDescription = "Find Friends",
+                contentDescription = "Add Friends",
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(20.dp)
             )
@@ -559,213 +623,272 @@ fun SearchBox(
     onQueryChange: (String) -> Unit,
     onClear: () -> Unit
 ) {
-    Box(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 6.dp)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow, CircleShape)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
+        Icon(
+            imageVector = Icons.Default.Search,
+            contentDescription = "Search",
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp)
+        )
+        Spacer(modifier = Modifier.width(8.dp))
         OutlinedTextField(
             value = query,
             onValueChange = onQueryChange,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.weight(1f),
             placeholder = {
                 Text(
-                    "Search contacts or group chats...",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                    fontSize = 14.sp
+                    "Search friends or rooms...",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-            },
-            leadingIcon = {
-                Icon(Icons.Default.Search, contentDescription = "Search", tint = MaterialTheme.colorScheme.primary)
-            },
-            trailingIcon = {
-                if (query.isNotEmpty()) {
-                    IconButton(onClick = onClear) {
-                        Icon(Icons.Default.Clear, contentDescription = "Clear", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
             },
             singleLine = true,
             colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = MaterialTheme.colorScheme.surface,
-                unfocusedContainerColor = com.hushroom.app.ui.theme.GlassSurfaceFill,
-                focusedBorderColor = MaterialTheme.colorScheme.primary,
-                unfocusedBorderColor = com.hushroom.app.ui.theme.GlassBorderStroke,
+                focusedContainerColor = Color.Transparent,
+                unfocusedContainerColor = Color.Transparent,
+                focusedBorderColor = Color.Transparent,
+                unfocusedBorderColor = Color.Transparent,
                 focusedTextColor = MaterialTheme.colorScheme.onSurface,
                 unfocusedTextColor = MaterialTheme.colorScheme.onSurface
-            ),
-            shape = RoundedCornerShape(18.dp)
+            )
+        )
+        if (query.isNotEmpty()) {
+            IconButton(onClick = onClear, modifier = Modifier.size(20.dp)) {
+                Icon(
+                    imageVector = Icons.Default.Clear,
+                    contentDescription = "Clear",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun AroundNowSection(
+    liveFriends: List<HomeChatItem>,
+    allHomeItems: List<HomeChatItem>,
+    onItemClick: (HomeChatItem) -> Unit
+) {
+    val itemsToShow = remember(liveFriends, allHomeItems) {
+        if (liveFriends.isNotEmpty()) liveFriends else allHomeItems.take(5)
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Around now",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Surface(
+                color = HushroomPresenceContainer,
+                shape = CircleShape
+            ) {
+                Text(
+                    text = "${liveFriends.size} live",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = HushroomOnPresenceContainer,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                )
+            }
+        }
+
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            itemsIndexed(
+                items = itemsToShow,
+                key = { idx, item -> "around_${item.id}_$idx" }
+            ) { _, item ->
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.clickable { onItemClick(item) }
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        val initial = item.title.firstOrNull()?.uppercase() ?: "?"
+
+                        if (item.isGroup) {
+                            Box(
+                                modifier = Modifier
+                                    .size(56.dp)
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Group,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            }
+                        } else {
+                            if (!item.avatarUrl.isNullOrBlank()) {
+                                SubcomposeAsyncImage(
+                                    model = ImageRequest.Builder(LocalContext.current)
+                                        .data(item.avatarUrl)
+                                        .crossfade(true)
+                                        .build(),
+                                    contentDescription = item.title,
+                                    modifier = Modifier
+                                        .size(56.dp)
+                                        .clip(CircleShape),
+                                    contentScale = ContentScale.Crop
+                                )
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .size(56.dp)
+                                        .background(MaterialTheme.colorScheme.surfaceVariant, CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = initial,
+                                        style = MaterialTheme.typography.titleLarge,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                }
+                            }
+                        }
+
+                        if (item.isOnline) {
+                            Box(
+                                modifier = Modifier
+                                    .size(14.dp)
+                                    .background(HushroomPresence, CircleShape)
+                                    .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape)
+                                    .align(Alignment.BottomEnd)
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = item.title.split(" ").firstOrNull() ?: item.title,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (item.isOnline) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun RoomsHeaderSection(
+    selectedFilter: RoomFilter,
+    onFilterSelect: (RoomFilter) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = "Rooms",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            RoomFilterPill(
+                label = "All",
+                isSelected = selectedFilter == RoomFilter.ALL,
+                onClick = { onFilterSelect(RoomFilter.ALL) }
+            )
+            RoomFilterPill(
+                label = "Friends",
+                isSelected = selectedFilter == RoomFilter.FRIENDS,
+                onClick = { onFilterSelect(RoomFilter.FRIENDS) }
+            )
+            RoomFilterPill(
+                label = "Groups",
+                isSelected = selectedFilter == RoomFilter.GROUPS,
+                onClick = { onFilterSelect(RoomFilter.GROUPS) }
+            )
+        }
+    }
+}
+
+@Composable
+fun RoomFilterPill(
+    label: String,
+    isSelected: Boolean,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
         )
     }
 }
 
 @Composable
-fun SelectedContactsBar(
-    selected: List<Contact>,
-    onRemove: (Contact) -> Unit,
-    onStartGroup: () -> Unit
-) {
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 6.dp),
-        color = com.hushroom.app.ui.theme.GlassSurfaceFill,
-        shape = RoundedCornerShape(18.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, com.hushroom.app.ui.theme.GlassBorderStroke)
-    ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Creating Group Chat (${selected.size})",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                Text(
-                    text = "Tap contact to remove",
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                itemsIndexed(
-                    items = selected,
-                    key = { index, contact -> "sel_${contact.id}_${contact.phone}_$index" }
-                ) { _, contact ->
-                    Row(
-                        modifier = Modifier
-                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f), RoundedCornerShape(20.dp))
-                            .border(1.dp, com.hushroom.app.ui.theme.GlassBorderStroke, RoundedCornerShape(20.dp))
-                            .padding(horizontal = 12.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = contact.name,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Icon(
-                            imageVector = Icons.Default.Clear,
-                            contentDescription = "Remove",
-                            modifier = Modifier
-                                .size(14.dp)
-                                .clickable { onRemove(contact) },
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun HomeChatItemCard(
+fun HomeChatItemRow(
     item: HomeChatItem,
     isSelected: Boolean,
     onItemClick: () -> Unit,
-    onAvatarClick: () -> Unit = {},
+    onAvatarClick: () -> Unit,
     onToggleSelect: () -> Unit
 ) {
     val timeAgo = remember(item.lastInteractionTime) { formatTimeAgo(item.lastInteractionTime) }
+    val initial = item.title.firstOrNull()?.uppercase() ?: "?"
 
-    var currentTime by remember { mutableStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(item.lastInteractionTime) {
-        while (true) {
-            currentTime = System.currentTimeMillis()
-            if (currentTime - item.lastInteractionTime > 50_000) break
-            kotlinx.coroutines.delay(1000)
-        }
-    }
-    
-    val hasActiveMessage = (currentTime - item.lastInteractionTime) < 50_000 && item.lastInteractionTime > 0
-
-    val infiniteTransition = rememberInfiniteTransition(label = "glow")
-    val glowAlpha by infiniteTransition.animateFloat(
-        initialValue = 0.15f,
-        targetValue = 0.45f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1000),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "glowAlpha"
-    )
-
-    val containerColor = if (hasActiveMessage) {
-        MaterialTheme.colorScheme.primaryContainer.copy(alpha = glowAlpha)
-    } else if (isSelected) {
-        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
-    } else {
-        com.hushroom.app.ui.theme.GlassSurfaceFill
-    }
-
-    val borderColor = if (hasActiveMessage) {
-        MaterialTheme.colorScheme.primary.copy(alpha = glowAlpha + 0.3f)
-    } else if (isSelected) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        com.hushroom.app.ui.theme.GlassBorderStroke
-    }
-
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onItemClick() },
-        colors = CardDefaults.cardColors(containerColor = containerColor),
-        border = androidx.compose.foundation.BorderStroke(1.dp, borderColor),
-        shape = RoundedCornerShape(18.dp)
+    Surface(
+        onClick = onItemClick,
+        shape = RoundedCornerShape(16.dp),
+        color = if (isSelected) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerLowest,
+        border = androidx.compose.foundation.BorderStroke(
+            1.dp,
+            if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+        )
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Row(
                 modifier = Modifier.weight(1f),
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 // Avatar
-                if (item.isGroup) {
-                    Box(
-                        modifier = Modifier
-                            .size(46.dp)
-                            .background(
-                                MaterialTheme.colorScheme.secondaryContainer,
-                                CircleShape
+                Box(modifier = Modifier.clickable { onAvatarClick() }) {
+                    if (item.isGroup) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Group,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.size(20.dp)
                             )
-                            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f), CircleShape)
-                            .clickable { onAvatarClick() },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Group,
-                            contentDescription = "Group",
-                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
-                } else {
-                    Box(
-                        modifier = Modifier.clickable { onAvatarClick() }
-                    ) {
-                        val initials = item.title.split(" ")
-                            .take(2)
-                            .mapNotNull { it.firstOrNull()?.uppercase() }
-                            .joinToString("")
-
+                        }
+                    } else {
                         if (!item.avatarUrl.isNullOrBlank()) {
                             SubcomposeAsyncImage(
                                 model = ImageRequest.Builder(LocalContext.current)
@@ -774,46 +897,21 @@ fun HomeChatItemCard(
                                     .build(),
                                 contentDescription = item.title,
                                 modifier = Modifier
-                                    .size(46.dp)
-                                    .clip(CircleShape)
-                                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f), CircleShape),
-                                contentScale = ContentScale.Crop,
-                                error = {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(46.dp)
-                                            .background(
-                                                MaterialTheme.colorScheme.surfaceVariant,
-                                                CircleShape
-                                            )
-                                            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f), CircleShape),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = initials.ifEmpty { "U" },
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.primary,
-                                            fontSize = 16.sp
-                                        )
-                                    }
-                                }
+                                    .size(44.dp)
+                                    .clip(CircleShape),
+                                contentScale = ContentScale.Crop
                             )
                         } else {
                             Box(
                                 modifier = Modifier
-                                    .size(46.dp)
-                                    .background(
-                                        MaterialTheme.colorScheme.surfaceVariant,
-                                        CircleShape
-                                    )
-                                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f), CircleShape),
+                                    .size(44.dp)
+                                    .background(MaterialTheme.colorScheme.surfaceVariant, CircleShape),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = initials.ifEmpty { "U" },
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontSize = 16.sp
+                                    text = initial,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
                             }
                         }
@@ -822,101 +920,96 @@ fun HomeChatItemCard(
                             Box(
                                 modifier = Modifier
                                     .size(12.dp)
-                                    .background(MaterialTheme.colorScheme.tertiary, CircleShape)
-                                    .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape)
+                                    .background(HushroomPresence, CircleShape)
+                                    .border(2.dp, MaterialTheme.colorScheme.surfaceContainerLowest, CircleShape)
                                     .align(Alignment.BottomEnd)
                             )
                         }
                     }
                 }
 
-                Spacer(modifier = Modifier.width(14.dp))
-
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = item.title,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 15.sp,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1
-                        )
-                        if (item.isGroup) {
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Surface(
-                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f),
-                                shape = RoundedCornerShape(6.dp)
-                            ) {
-                                Text(
-                                    text = "GROUP",
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    if (!item.subtitleText.isNullOrEmpty()) {
-                        Spacer(modifier = Modifier.height(2.dp))
-
-                        Text(
-                            text = item.subtitleText,
-                            fontSize = 13.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1
-                        )
-                    }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = item.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1
+                    )
+                    Text(
+                        text = if (item.isGroup) "Group · $timeAgo" else if (timeAgo.isNotEmpty()) timeAgo else "Tap to chat",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
 
-            Spacer(modifier = Modifier.width(8.dp))
-
-            Column(
-                horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.Center
-            ) {
-                if (timeAgo.isNotEmpty()) {
-                    Text(
-                        text = timeAgo,
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontWeight = FontWeight.Medium
+            // Room Action Button
+            IconButton(
+                onClick = onToggleSelect,
+                modifier = Modifier
+                    .size(32.dp)
+                    .background(
+                        if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
+                        CircleShape
                     )
-                }
+            ) {
+                Icon(
+                    imageVector = Icons.Default.MeetingRoom,
+                    contentDescription = "Meeting room",
+                    tint = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+    }
+}
 
-                if (!item.isGroup && item.contact != null) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    IconButton(
-                        onClick = onToggleSelect,
-                        modifier = Modifier.size(24.dp)
+@Composable
+fun SelectedContactsBar(
+    selected: List<Contact>,
+    onRemove: (Contact) -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(16.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "Group (${selected.size}):",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary
+            )
+
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                itemsIndexed(selected) { _, contact ->
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        onClick = { onRemove(contact) }
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(22.dp)
-                                .background(
-                                    if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
-                                    CircleShape
-                                )
-                                .border(
-                                    2.dp,
-                                    if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                                    CircleShape
-                                ),
-                            contentAlignment = Alignment.Center
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            if (isSelected) {
-                                Icon(
-                                    Icons.Default.Check,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimary,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                            }
+                            Text(
+                                text = contact.name,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            Icon(
+                                imageVector = Icons.Default.Clear,
+                                contentDescription = "Remove",
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(12.dp)
+                            )
                         }
                     }
                 }
@@ -928,29 +1021,26 @@ fun HomeChatItemCard(
 @Composable
 fun PermissionBanner(onGrant: () -> Unit) {
     Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-        shape = RoundedCornerShape(12.dp)
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        shape = RoundedCornerShape(16.dp)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(12.dp),
+                .padding(14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     "Sync Contacts",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp,
+                    style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.primary
                 )
                 Text(
                     "Allow contacts permission to chat with friends directly",
-                    fontSize = 11.sp,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -958,10 +1048,9 @@ fun PermissionBanner(onGrant: () -> Unit) {
             Button(
                 onClick = onGrant,
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                shape = RoundedCornerShape(14.dp),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                shape = CircleShape
             ) {
-                Text("Allow", fontSize = 12.sp, color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.Bold)
+                Text("Allow", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimary)
             }
         }
     }
@@ -978,8 +1067,7 @@ fun EmptyState(message: String) {
         Text(
             text = message,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Medium,
+            style = MaterialTheme.typography.bodyMedium,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center
         )
     }
@@ -998,13 +1086,13 @@ fun BackendSettingsDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
-            Text("Settings & Backend Config", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+            Text("Settings & Backend Config", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
                     "Tip: If testing on a physical phone, enter your PC's Wi-Fi IP (e.g. http://192.168.1.X:8000). For Android emulator, use http://10.0.2.2:8000.",
-                    fontSize = 12.sp,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.secondary
                 )
                 OutlinedTextField(

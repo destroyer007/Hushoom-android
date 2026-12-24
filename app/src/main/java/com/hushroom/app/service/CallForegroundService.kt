@@ -36,18 +36,25 @@ class CallForegroundService : Service() {
                 this,
                 Manifest.permission.RECORD_AUDIO
             ) == PackageManager.PERMISSION_GRANTED
+            val hasCameraPermission = ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.CAMERA
+            ) == PackageManager.PERMISSION_GRANTED
 
             if (hasMicPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 try {
-                    val serviceType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    var serviceType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                         ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
                     } else {
                         0
                     }
+                    if (hasCameraPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        serviceType = serviceType or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+                    }
                     startForeground(NOTIFICATION_ID, notification, serviceType)
                     startedForegroundSuccessfully = true
                 } catch (e: Exception) {
-                    android.util.Log.w("CallForegroundService", "startForeground with microphone type failed, trying fallback", e)
+                    android.util.Log.w("CallForegroundService", "startForeground with microphone/camera type failed, trying fallback", e)
                 }
             }
 

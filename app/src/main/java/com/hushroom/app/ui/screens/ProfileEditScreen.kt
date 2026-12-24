@@ -14,12 +14,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -33,8 +32,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -46,6 +43,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -64,6 +62,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -73,16 +72,6 @@ import coil.request.ImageRequest
 import com.hushroom.app.HushroomApp
 import com.hushroom.app.data.model.AuthUser
 import com.hushroom.app.data.model.UpdateProfileRequest
-import com.hushroom.app.ui.theme.ErrorNeon
-import com.hushroom.app.ui.theme.OnSurface
-import com.hushroom.app.ui.theme.OnSurfaceVariant
-import com.hushroom.app.ui.theme.OutlineColor
-import com.hushroom.app.ui.theme.PrimaryElectricPurple
-import com.hushroom.app.ui.theme.SecondaryCyan
-import com.hushroom.app.ui.theme.SurfaceBackground
-import com.hushroom.app.ui.theme.SurfaceContainer
-import com.hushroom.app.ui.theme.SurfaceContainerHigh
-import com.hushroom.app.ui.theme.TertiaryNeonGreen
 import com.hushroom.app.utils.ImageUtils
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -102,7 +91,7 @@ fun ProfileEditScreen(
     var name by remember { mutableStateOf(currentUser?.name ?: "") }
     var username by remember { mutableStateOf(currentUser?.username ?: "") }
     var bio by remember { mutableStateOf("") }
-    var selectedGender by remember { mutableStateOf("") }
+    var selectedGender by remember { mutableStateOf("Female") }
     var dateOfBirth by remember { mutableStateOf("") }
 
     var avatarUrl by remember { mutableStateOf<String?>(null) }
@@ -117,30 +106,11 @@ fun ProfileEditScreen(
         scope.launch {
             isUploadingAvatar = true
             try {
-                val part = ImageUtils.uriToMultipartBodyPart(context, uri)
+                val part = ImageUtils.uriToMultipartBodyPart(context, uri, "file")
                 if (part != null) {
                     val res = apiService.uploadProfilePicture(part)
                     if (res.isSuccessful) {
                         Toast.makeText(context, "Profile picture updated", Toast.LENGTH_SHORT).show()
-                        val userId = currentUser?.id ?: ""
-                        if (userId.isNotBlank()) {
-                            val origRes = apiService.getProfileOriginal(userId)
-                            if (origRes.isSuccessful && origRes.body()?.data?.hasProfilePicture == true) {
-                                val url = origRes.body()?.data?.originalUrl
-                                if (!url.isNullOrBlank()) avatarUrl = url
-                            }
-                            val thumbRes = apiService.getProfileThumbnail(userId)
-                            if (thumbRes.isSuccessful && thumbRes.body()?.data?.hasProfilePicture == true) {
-                                val url = thumbRes.body()?.data?.thumbnailUrl
-                                if (!url.isNullOrBlank()) avatarUrl = url
-                            }
-                            delay(1500)
-                            val retryThumb = apiService.getProfileThumbnail(userId)
-                            if (retryThumb.isSuccessful && retryThumb.body()?.data?.hasProfilePicture == true) {
-                                val url = retryThumb.body()?.data?.thumbnailUrl
-                                if (!url.isNullOrBlank()) avatarUrl = url
-                            }
-                        }
                     } else {
                         Toast.makeText(context, "Upload failed", Toast.LENGTH_SHORT).show()
                     }
@@ -148,7 +118,7 @@ fun ProfileEditScreen(
                     Toast.makeText(context, "Could not process image", Toast.LENGTH_SHORT).show()
                 }
             } catch (e: Exception) {
-                Toast.makeText(context, "Upload error: ${e.message}", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "Upload error", Toast.LENGTH_SHORT).show()
             } finally {
                 isUploadingAvatar = false
             }
@@ -177,58 +147,37 @@ fun ProfileEditScreen(
             if (uri != null) {
                 pendingCameraUri = uri
                 cameraLauncher.launch(uri)
-            } else {
-                Toast.makeText(context, "Cannot open camera", Toast.LENGTH_SHORT).show()
             }
         } else {
-            Toast.makeText(context, "Camera permission required to take photos", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "Camera permission required", Toast.LENGTH_SHORT).show()
         }
     }
 
-    val deleteAvatar: () -> Unit = {
-        scope.launch {
-            isUploadingAvatar = true
-            try {
-                val res = apiService.deleteProfilePicture()
-                if (res.isSuccessful) {
-                    avatarUrl = null
-                    Toast.makeText(context, "Profile picture removed", Toast.LENGTH_SHORT).show()
-                } else {
-                    Toast.makeText(context, "Failed to remove photo", Toast.LENGTH_SHORT).show()
-                }
-            } catch (e: Exception) {
-                Toast.makeText(context, "Error: ${e.message}", Toast.LENGTH_SHORT).show()
-            } finally {
-                isUploadingAvatar = false
+    val handleCameraClick = {
+        val hasPermission = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        if (hasPermission) {
+            val uri = ImageUtils.createTempImageUri(context)
+            if (uri != null) {
+                pendingCameraUri = uri
+                cameraLauncher.launch(uri)
             }
+        } else {
+            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
         }
     }
 
     LaunchedEffect(Unit) {
         try {
-            val response = apiService.getProfile()
-            if (response.isSuccessful && response.body()?.data != null) {
-                val data = response.body()!!.data!!
-                name = data.name ?: currentUser?.name ?: ""
-                username = data.username ?: currentUser?.username ?: ""
-                bio = data.bio ?: ""
-                selectedGender = data.gender ?: ""
-                dateOfBirth = data.date_of_birth ?: ""
-                if (!data.profile_pic_url.isNullOrBlank()) {
-                    avatarUrl = data.profile_pic_url
-                }
+            val res = apiService.getProfile()
+            if (res.isSuccessful && res.body()?.data != null) {
+                val u = res.body()!!.data!!
+                name = u.name ?: name
+                username = u.username ?: username
+                bio = u.bio ?: ""
+                if (!u.gender.isNullOrBlank()) selectedGender = u.gender
+                dateOfBirth = u.date_of_birth ?: ""
             }
-
-            val userId = currentUser?.id ?: ""
-            if (userId.isNotBlank()) {
-                val thumbRes = apiService.getProfileThumbnail(userId)
-                if (thumbRes.isSuccessful && thumbRes.body()?.data?.hasProfilePicture == true) {
-                    val url = thumbRes.body()?.data?.thumbnailUrl
-                    if (!url.isNullOrBlank()) avatarUrl = url
-                }
-            }
-        } catch (e: Exception) {
-            // silent fallback
+        } catch (_: Exception) {
         } finally {
             isLoading = false
         }
@@ -236,17 +185,17 @@ fun ProfileEditScreen(
 
     val handleSave = {
         if (name.isBlank()) {
-            Toast.makeText(context, "Name is required", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "Name cannot be empty", Toast.LENGTH_SHORT).show()
         } else {
             scope.launch {
                 isSaving = true
                 try {
                     val req = UpdateProfileRequest(
                         name = name.trim(),
-                        username = username.trim().ifBlank { null },
-                        bio = bio.trim().ifBlank { null },
-                        gender = selectedGender.ifBlank { null },
-                        date_of_birth = dateOfBirth.ifBlank { null }
+                        username = if (username.isNotBlank()) username.trim() else null,
+                        bio = if (bio.isNotBlank()) bio.trim() else null,
+                        gender = if (selectedGender.isNotBlank()) selectedGender else null,
+                        date_of_birth = if (dateOfBirth.isNotBlank()) dateOfBirth else null
                     )
                     val res = apiService.updateProfile(req)
                     if (res.isSuccessful) {
@@ -254,16 +203,16 @@ fun ProfileEditScreen(
                             id = currentUser?.id ?: "",
                             email = currentUser?.email,
                             phone = currentUser?.phone,
-                            username = username.trim().ifBlank { currentUser?.username },
-                            name = name.trim()
+                            username = username.ifBlank { currentUser?.username },
+                            name = name.ifBlank { currentUser?.name }
                         )
-                        Toast.makeText(context, "Profile updated", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, "Profile updated successfully!", Toast.LENGTH_SHORT).show()
                         onBack()
                     } else {
                         Toast.makeText(context, "Failed to update profile", Toast.LENGTH_SHORT).show()
                     }
                 } catch (e: Exception) {
-                    Toast.makeText(context, "Error updating profile: ${e.message}", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "Error saving profile", Toast.LENGTH_SHORT).show()
                 } finally {
                     isSaving = false
                 }
@@ -271,491 +220,309 @@ fun ProfileEditScreen(
         }
     }
 
+    val showDatePicker = {
+        val cal = Calendar.getInstance()
+        DatePickerDialog(
+            context,
+            { _, year, month, dayOfMonth ->
+                dateOfBirth = String.format("%04d-%02d-%02d", year, month + 1, dayOfMonth)
+            },
+            cal.get(Calendar.YEAR),
+            cal.get(Calendar.MONTH),
+            cal.get(Calendar.DAY_OF_MONTH)
+        ).show()
+    }
+
+    if (showPhotoSourceDialog) {
+        AlertDialog(
+            onDismissRequest = { showPhotoSourceDialog = false },
+            title = { Text("Profile Photo", fontWeight = FontWeight.Bold) },
+            text = { Text("Choose photo source") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showPhotoSourceDialog = false
+                    galleryLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }) {
+                    Text("Gallery")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showPhotoSourceDialog = false
+                    handleCameraClick()
+                }) {
+                    Text("Camera")
+                }
+            }
+        )
+    }
+
     Scaffold(
-        containerColor = SurfaceBackground,
-        contentWindowInsets = WindowInsets.safeDrawing,
+        containerColor = MaterialTheme.colorScheme.surface,
         topBar = {
             TopAppBar(
                 title = {
                     Text(
-                        "EDIT PROFILE",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = OnSurface,
-                        letterSpacing = 1.sp
+                        text = "Edit Profile",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .background(MaterialTheme.colorScheme.surfaceContainerLow, CircleShape)
+                    ) {
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "Back",
-                            tint = OnSurface
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = SurfaceBackground
-                )
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
             )
         }
-    ) { innerPadding ->
+    ) { paddingValues ->
         if (isLoading) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding),
-                contentAlignment = Alignment.Center
-            ) {
-                CircularProgressIndicator(color = PrimaryElectricPurple)
+            Box(modifier = Modifier.fillMaxSize().padding(paddingValues), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
             }
         } else {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(innerPadding)
+                    .padding(paddingValues)
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                    .padding(horizontal = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // Header Avatar
-                Box(
-                    contentAlignment = Alignment.BottomEnd,
-                    modifier = Modifier.padding(bottom = 6.dp)
-                ) {
+                // Profile Photo
+                Box(contentAlignment = Alignment.Center) {
                     Box(
                         modifier = Modifier
-                            .size(90.dp)
-                            .border(
-                                width = 3.dp,
-                                brush = Brush.sweepGradient(
-                                    listOf(PrimaryElectricPurple, SecondaryCyan, TertiaryNeonGreen, PrimaryElectricPurple)
-                                ),
-                                shape = CircleShape
-                            )
-                            .padding(5.dp)
+                            .size(112.dp)
                             .clip(CircleShape)
-                            .background(SurfaceContainerHigh)
-                            .clickable { showPhotoSourceDialog = true },
+                            .background(
+                                Brush.sweepGradient(
+                                    listOf(
+                                        MaterialTheme.colorScheme.primary,
+                                        MaterialTheme.colorScheme.tertiaryContainer,
+                                        MaterialTheme.colorScheme.secondaryContainer,
+                                        MaterialTheme.colorScheme.primary
+                                    )
+                                )
+                            )
+                            .padding(4.dp),
                         contentAlignment = Alignment.Center
                     ) {
+                        val initial = (name.ifBlank { username }).firstOrNull()?.uppercase() ?: "A"
                         if (!avatarUrl.isNullOrBlank()) {
                             SubcomposeAsyncImage(
                                 model = ImageRequest.Builder(context)
                                     .data(avatarUrl)
                                     .crossfade(true)
                                     .build(),
-                                contentDescription = name,
-                                contentScale = ContentScale.Crop,
+                                contentDescription = "Profile Photo",
                                 modifier = Modifier.fillMaxSize().clip(CircleShape),
-                                loading = {
-                                    Box(
-                                        modifier = Modifier.fillMaxSize().background(SurfaceContainerHigh),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        CircularProgressIndicator(
-                                            color = PrimaryElectricPurple,
-                                            modifier = Modifier.size(20.dp),
-                                            strokeWidth = 2.dp
-                                        )
-                                    }
-                                },
-                                error = {
-                                    Box(
-                                        modifier = Modifier.fillMaxSize().background(SurfaceContainerHigh),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = (if (name.isNotBlank()) name.take(1) else "?").uppercase(),
-                                            style = MaterialTheme.typography.displayMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = PrimaryElectricPurple,
-                                            fontSize = 38.sp
-                                        )
-                                    }
-                                }
+                                contentScale = ContentScale.Crop
                             )
                         } else {
-                            Text(
-                                text = (if (name.isNotBlank()) name.take(1) else "?").uppercase(),
-                                style = MaterialTheme.typography.displayMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = PrimaryElectricPurple,
-                                fontSize = 38.sp
-                            )
-                        }
-
-                        if (isUploadingAvatar) {
                             Box(
-                                modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)),
+                                modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant, CircleShape),
                                 contentAlignment = Alignment.Center
                             ) {
-                                CircularProgressIndicator(
-                                    color = PrimaryElectricPurple,
-                                    modifier = Modifier.size(24.dp),
-                                    strokeWidth = 2.dp
+                                Text(
+                                    text = initial,
+                                    style = MaterialTheme.typography.headlineLarge,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
                             }
                         }
                     }
 
-                    // Camera Edit Badge
-                    Box(
+                    IconButton(
+                        onClick = { showPhotoSourceDialog = true },
                         modifier = Modifier
-                            .size(28.dp)
-                            .clip(CircleShape)
-                            .background(PrimaryElectricPurple)
-                            .clickable { showPhotoSourceDialog = true }
-                            .padding(5.dp),
-                        contentAlignment = Alignment.Center
+                            .align(Alignment.BottomEnd)
+                            .size(36.dp)
+                            .background(MaterialTheme.colorScheme.primary, CircleShape)
+                            .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape)
                     ) {
-                        Icon(
-                            Icons.Default.CameraAlt,
-                            contentDescription = "Change Photo",
-                            tint = SurfaceBackground,
-                            modifier = Modifier.size(16.dp)
-                        )
+                        if (isUploadingAvatar) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), color = MaterialTheme.colorScheme.onPrimary, strokeWidth = 2.dp)
+                        } else {
+                            Icon(
+                                Icons.Default.CameraAlt,
+                                contentDescription = "Change photo",
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(24.dp))
-
-                // Input Fields Card
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(SurfaceContainer)
-                        .border(1.dp, OutlineColor, RoundedCornerShape(16.dp))
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                // Profile Details Form Card
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    shape = RoundedCornerShape(20.dp)
                 ) {
-                    // Full Name
-                    Column {
-                        Text(
-                            text = "FULL NAME",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = OnSurfaceVariant,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 10.sp
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        OutlinedTextField(
-                            value = name,
-                            onValueChange = { name = it },
-                            placeholder = { Text("Your Display Name", color = OnSurfaceVariant) },
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true,
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = PrimaryElectricPurple,
-                                unfocusedBorderColor = OutlineColor,
-                                focusedTextColor = OnSurface,
-                                unfocusedTextColor = OnSurface
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        // Full Name
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("Full Name", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            OutlinedTextField(
+                                value = name,
+                                onValueChange = { name = it },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                                    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                                )
                             )
-                        )
-                    }
+                        }
 
-                    // Username
-                    Column {
-                        Text(
-                            text = "USERNAME",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = OnSurfaceVariant,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 10.sp
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        OutlinedTextField(
-                            value = username,
-                            onValueChange = { username = it },
-                            placeholder = { Text("username", color = OnSurfaceVariant) },
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true,
-                            prefix = { Text("@", color = PrimaryElectricPurple) },
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = PrimaryElectricPurple,
-                                unfocusedBorderColor = OutlineColor,
-                                focusedTextColor = OnSurface,
-                                unfocusedTextColor = OnSurface
+                        // Username
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("Username", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            OutlinedTextField(
+                                value = username,
+                                onValueChange = { username = it },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true,
+                                prefix = { Text("@", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold) },
+                                shape = RoundedCornerShape(12.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                                    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                                )
                             )
-                        )
-                    }
+                        }
 
-                    // Bio
-                    Column {
-                        Text(
-                            text = "BIO",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = OnSurfaceVariant,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 10.sp
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        OutlinedTextField(
-                            value = bio,
-                            onValueChange = { bio = it },
-                            placeholder = { Text("Tell the community about yourself...", color = OnSurfaceVariant) },
-                            modifier = Modifier.fillMaxWidth(),
-                            maxLines = 3,
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = PrimaryElectricPurple,
-                                unfocusedBorderColor = OutlineColor,
-                                focusedTextColor = OnSurface,
-                                unfocusedTextColor = OnSurface
+                        // Bio
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("Bio", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            OutlinedTextField(
+                                value = bio,
+                                onValueChange = { bio = it },
+                                modifier = Modifier.fillMaxWidth(),
+                                minLines = 3,
+                                maxLines = 4,
+                                placeholder = { Text("Tell the community about yourself...") },
+                                shape = RoundedCornerShape(12.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                                    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                                )
                             )
-                        )
-                    }
+                        }
 
-                    // Gender Selection
-                    Column {
-                        Text(
-                            text = "GENDER",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = OnSurfaceVariant,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 10.sp
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            listOf("male", "female", "other").forEach { g ->
-                                val isSelected = selectedGender.lowercase() == g
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(if (isSelected) PrimaryElectricPurple.copy(alpha = 0.2f) else SurfaceContainerHigh)
-                                        .border(
+                        // Gender Select Chips
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Gender", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                listOf("Male", "Female", "Other").forEach { g ->
+                                    val isSelected = selectedGender.equals(g, ignoreCase = true)
+                                    Surface(
+                                        modifier = Modifier.weight(1f),
+                                        onClick = { selectedGender = g },
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLowest,
+                                        border = androidx.compose.foundation.BorderStroke(
                                             1.dp,
-                                            if (isSelected) PrimaryElectricPurple else OutlineColor,
-                                            RoundedCornerShape(10.dp)
+                                            if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.4f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                                         )
-                                        .clickable { selectedGender = g }
-                                        .padding(vertical = 10.dp),
-                                    contentAlignment = Alignment.Center
+                                    ) {
+                                        Box(
+                                            modifier = Modifier.padding(vertical = 12.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = g,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Date of Birth
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("Date of Birth", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Surface(
+                                onClick = { showDatePicker() },
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = g.replaceFirstChar { it.uppercase() },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                        color = if (isSelected) PrimaryElectricPurple else OnSurface
+                                        text = dateOfBirth.ifBlank { "Select date of birth" },
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = if (dateOfBirth.isNotBlank()) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Default.CalendarToday,
+                                        contentDescription = "Select Date",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
                                     )
                                 }
                             }
                         }
                     }
-
-                    // Date of Birth
-                    Column {
-                        Text(
-                            text = "DATE OF BIRTH",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = OnSurfaceVariant,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 10.sp
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-
-                        val calendar = Calendar.getInstance()
-                        val datePickerDialog = DatePickerDialog(
-                            context,
-                            { _, year, month, dayOfMonth ->
-                                dateOfBirth = String.format("%04d-%02d-%02d", year, month + 1, dayOfMonth)
-                            },
-                            calendar.get(Calendar.YEAR) - 20,
-                            calendar.get(Calendar.MONTH),
-                            calendar.get(Calendar.DAY_OF_MONTH)
-                        )
-
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(SurfaceContainerHigh)
-                                .border(1.dp, OutlineColor, RoundedCornerShape(10.dp))
-                                .clickable { datePickerDialog.show() }
-                                .padding(horizontal = 14.dp, vertical = 14.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = dateOfBirth.ifBlank { "Select date of birth" },
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = if (dateOfBirth.isNotBlank()) OnSurface else OnSurfaceVariant
-                                )
-                                Icon(
-                                    Icons.Default.CalendarToday,
-                                    contentDescription = "Date",
-                                    tint = PrimaryElectricPurple,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                    }
                 }
 
-                Spacer(modifier = Modifier.height(28.dp))
-
-                // Save Button
+                // Primary Save Button
                 Button(
                     onClick = { handleSave() },
                     enabled = !isSaving,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = PrimaryElectricPurple,
-                        contentColor = SurfaceBackground
-                    )
+                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                    shape = CircleShape
                 ) {
                     if (isSaving) {
-                        CircularProgressIndicator(
-                            color = SurfaceBackground,
-                            modifier = Modifier.size(20.dp),
-                            strokeWidth = 2.dp
-                        )
+                        CircularProgressIndicator(modifier = Modifier.size(22.dp), color = MaterialTheme.colorScheme.onPrimary, strokeWidth = 2.dp)
                     } else {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                "SAVE CHANGES",
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 1.sp
-                            )
+                            Icon(imageVector = Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(20.dp))
+                            Text("Save Changes", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimary)
                         }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.height(16.dp))
             }
         }
-    }
-
-    // Photo Source Options Dialog
-    if (showPhotoSourceDialog) {
-        AlertDialog(
-            onDismissRequest = { showPhotoSourceDialog = false },
-            title = {
-                Text(
-                    "Profile Photo",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = OnSurface
-                )
-            },
-            text = {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    // Gallery option
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(SurfaceContainerHigh)
-                            .clickable {
-                                showPhotoSourceDialog = false
-                                galleryLauncher.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                )
-                            }
-                            .padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            Icons.Default.PhotoLibrary,
-                            contentDescription = "Gallery",
-                            tint = PrimaryElectricPurple,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(14.dp))
-                        Text("From Gallery", style = MaterialTheme.typography.bodyMedium, color = OnSurface)
-                    }
-
-                    // Camera option
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(SurfaceContainerHigh)
-                            .clickable {
-                                showPhotoSourceDialog = false
-                                val hasCameraPermission = ContextCompat.checkSelfPermission(
-                                    context,
-                                    Manifest.permission.CAMERA
-                                ) == PackageManager.PERMISSION_GRANTED
-
-                                if (hasCameraPermission) {
-                                    val uri = ImageUtils.createTempImageUri(context)
-                                    if (uri != null) {
-                                        pendingCameraUri = uri
-                                        cameraLauncher.launch(uri)
-                                    } else {
-                                        Toast.makeText(context, "Cannot open camera", Toast.LENGTH_SHORT).show()
-                                    }
-                                } else {
-                                    cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-                                }
-                            }
-                            .padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            Icons.Default.CameraAlt,
-                            contentDescription = "Camera",
-                            tint = SecondaryCyan,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(14.dp))
-                        Text("Open Camera", style = MaterialTheme.typography.bodyMedium, color = OnSurface)
-                    }
-
-                    // Remove option if picture exists
-                    if (!avatarUrl.isNullOrBlank()) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(SurfaceContainerHigh)
-                                .clickable {
-                                    showPhotoSourceDialog = false
-                                    deleteAvatar()
-                                }
-                                .padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                Icons.Default.Delete,
-                                contentDescription = "Remove",
-                                tint = ErrorNeon,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(14.dp))
-                            Text("Remove Photo", style = MaterialTheme.typography.bodyMedium, color = ErrorNeon)
-                        }
-                    }
-                }
-            },
-            confirmButton = {},
-            dismissButton = {
-                TextButton(onClick = { showPhotoSourceDialog = false }) {
-                    Text("Cancel", color = OnSurfaceVariant)
-                }
-            },
-            containerColor = SurfaceContainer
-        )
     }
 }

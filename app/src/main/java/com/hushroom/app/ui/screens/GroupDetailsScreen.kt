@@ -108,6 +108,37 @@ fun GroupDetailsScreen(
         } catch (_: Exception) {
             // fallback empty
         } finally {
+            val localGroup = app.sessionManager.getGroupChats().find { it.id == momentId }
+            val myUserId = app.sessionManager.currentUser?.id ?: ""
+            val myName = app.sessionManager.currentUser?.name ?: app.sessionManager.currentUser?.username ?: "Me"
+
+            val fallbackMembers = if (localGroup != null && localGroup.memberNames.isNotEmpty()) {
+                localGroup.memberNames.mapIndexed { idx, name ->
+                    val id = localGroup.memberIds.getOrNull(idx) ?: "user_$idx"
+                    val isMe = id == myUserId || name == myName
+                    com.hushroom.app.data.model.MomentMemberDto(
+                        id = id,
+                        name = name,
+                        username = null,
+                        isOnline = isMe,
+                        isMe = isMe
+                    )
+                }
+            } else emptyList()
+
+            val currentDetails = details
+            if (currentDetails == null && localGroup != null) {
+                details = MomentDetailsDto(
+                    id = momentId,
+                    title = localGroup.title,
+                    type = "GROUP",
+                    createdAt = null,
+                    isMuted = false,
+                    members = fallbackMembers
+                )
+            } else if (currentDetails != null && currentDetails.members.isEmpty() && fallbackMembers.isNotEmpty()) {
+                details = currentDetails.copy(members = fallbackMembers)
+            }
             isLoading = false
         }
     }
@@ -485,6 +516,32 @@ fun GroupDetailsScreen(
                 }
             },
             containerColor = SurfaceContainer
+        )
+    }
+}
+
+@Composable
+fun ManagementRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    tint: androidx.compose.ui.graphics.Color,
+    isDestructive: Boolean = false,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onClick() }
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Icon(imageVector = icon, contentDescription = label, tint = tint, modifier = Modifier.size(20.dp))
+        Text(
+            text = label,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = if (isDestructive) com.hushroom.app.ui.theme.ErrorNeon else com.hushroom.app.ui.theme.OnSurface
         )
     }
 }

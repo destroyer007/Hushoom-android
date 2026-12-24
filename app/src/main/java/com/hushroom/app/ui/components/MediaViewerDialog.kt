@@ -70,6 +70,7 @@ fun MediaViewerDialog(
     var durationMs by remember { mutableLongStateOf(0L) }
     var showControls by remember { mutableStateOf(true) }
     var videoViewRef by remember { mutableStateOf<VideoView?>(null) }
+    var hasError by remember { mutableStateOf(false) }
 
     // Auto-hide controls after 4 seconds of active playback
     LaunchedEffect(showControls, isPlaying, isUserSeeking) {
@@ -219,27 +220,48 @@ fun MediaViewerDialog(
                     AndroidView(
                         factory = { context ->
                             VideoView(context).apply {
-                                val uri = if (mediaUrl.startsWith("/")) Uri.fromFile(File(mediaUrl)) else Uri.parse(mediaUrl)
-                                setVideoURI(uri)
-                                setOnPreparedListener { mp ->
+                                videoViewRef = this
+                            }
+                        },
+                        update = { videoView ->
+                            if (videoView.tag != mediaUrl) {
+                                videoView.tag = mediaUrl
+                                hasError = false
+                                val uri = when {
+                                    mediaUrl.startsWith("/") -> Uri.fromFile(File(mediaUrl))
+                                    else -> Uri.parse(mediaUrl)
+                                }
+                                videoView.setVideoURI(uri)
+                                videoView.setOnPreparedListener { mp ->
                                     isPrepared = true
                                     durationMs = mp.duration.toLong()
                                     mp.isLooping = true
                                     mp.start()
                                     isPlaying = true
                                 }
-                                setOnErrorListener { _, what, extra ->
+                                videoView.setOnErrorListener { _, what, extra ->
                                     Log.e("MediaViewerDialog", "VideoView playback error: what=$what extra=$extra")
+                                    hasError = true
                                     true
                                 }
-                                videoViewRef = this
                             }
                         },
                         modifier = Modifier.fillMaxSize()
                     )
 
-                    // Poster & Progress Indicator while video is buffering
-                    if (!isPrepared) {
+                    // Error message or Poster & Progress Indicator while video is buffering
+                    if (hasError) {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Unable to play video",
+                                color = Color.White.copy(alpha = 0.8f),
+                                fontSize = 14.sp
+                            )
+                        }
+                    } else if (!isPrepared) {
                         Box(
                             modifier = Modifier.fillMaxSize(),
                             contentAlignment = Alignment.Center

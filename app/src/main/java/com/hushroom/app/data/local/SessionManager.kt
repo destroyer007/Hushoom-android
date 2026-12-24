@@ -49,7 +49,7 @@ class SessionManager(context: Context) {
         get() {
             val savedUrl = prefs.getString(KEY_BASE_URL, null)
             val lastCodeDefault = prefs.getString(KEY_LAST_CODE_DEFAULT_BASE_URL, null)
-            if (savedUrl == null || savedUrl.contains("192.168.1.4") || lastCodeDefault != DEFAULT_BASE_URL) {
+            if (savedUrl == null || lastCodeDefault != DEFAULT_BASE_URL || (savedUrl.startsWith("http://192.168.") && savedUrl != DEFAULT_BASE_URL)) {
                 // Automatically sync saved URL whenever DEFAULT_BASE_URL changes or old IP is found!
                 prefs.edit()
                     .putString(KEY_BASE_URL, DEFAULT_BASE_URL)
@@ -101,7 +101,13 @@ class SessionManager(context: Context) {
         val currentList = getGroupChats().toMutableList()
         val index = currentList.indexOfFirst { it.id == groupChat.id }
         if (index >= 0) {
-            currentList[index] = groupChat
+            val existing = currentList[index]
+            currentList[index] = groupChat.copy(
+                memberNames = if (groupChat.memberNames.isNotEmpty()) groupChat.memberNames else existing.memberNames,
+                memberIds = if (groupChat.memberIds.isNotEmpty()) groupChat.memberIds else existing.memberIds,
+                lastMessagePreview = groupChat.lastMessagePreview ?: existing.lastMessagePreview,
+                lastInteractionTime = maxOf(groupChat.lastInteractionTime, existing.lastInteractionTime)
+            )
         } else {
             currentList.add(groupChat)
         }

@@ -7,12 +7,6 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
@@ -43,22 +37,22 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Done
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Group
-import androidx.compose.material.icons.filled.Phone
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -80,10 +74,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -97,7 +89,8 @@ import com.hushroom.app.data.model.ChatMessage
 import com.hushroom.app.data.model.SelectedMediaItem
 import com.hushroom.app.ui.components.CustomGalleryPickerBottomSheet
 import com.hushroom.app.ui.components.MediaViewerDialog
-import com.hushroom.app.ui.theme.SurfaceBackground
+import com.hushroom.app.ui.theme.HushroomOnPresenceContainer
+import com.hushroom.app.ui.theme.HushroomPresence
 import com.hushroom.app.utils.ImageUtils
 import kotlinx.coroutines.launch
 
@@ -121,6 +114,7 @@ fun ChatRoomScreen(
 
     var inputText by remember { mutableStateOf("") }
     var targetFriendId by remember { mutableStateOf<String?>(null) }
+    var isTargetOnline by remember { mutableStateOf(false) }
 
     var selectedMediaItems by remember { mutableStateOf<List<SelectedMediaItem>>(emptyList()) }
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
@@ -175,18 +169,37 @@ fun ChatRoomScreen(
         }
     }
 
-    val permissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { isGranted ->
-        if (isGranted) {
-            val target = if (!isGroup && targetFriendId != null) targetFriendId!! else momentId
-            app.audioCallManager.startCall(
-                targetId = target,
-                title = title,
-                isGroup = isGroup
-            )
+    var pendingIsVideoCall by remember { mutableStateOf(false) }
+
+    val callPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { permissions ->
+        val audioGranted = permissions[Manifest.permission.RECORD_AUDIO] == true
+        val cameraGranted = permissions[Manifest.permission.CAMERA] == true
+        val target = if (!isGroup && targetFriendId != null) targetFriendId!! else momentId
+
+        if (pendingIsVideoCall) {
+            if (audioGranted && cameraGranted) {
+                app.audioCallManager.startCall(
+                    targetId = target,
+                    title = title,
+                    isGroup = isGroup,
+                    isVideoCall = true
+                )
+            } else {
+                Toast.makeText(context, "Microphone and Camera permissions required for video call", Toast.LENGTH_SHORT).show()
+            }
         } else {
-            Toast.makeText(context, "Microphone permission required for call", Toast.LENGTH_SHORT).show()
+            if (audioGranted) {
+                app.audioCallManager.startCall(
+                    targetId = target,
+                    title = title,
+                    isGroup = isGroup,
+                    isVideoCall = false
+                )
+            } else {
+                Toast.makeText(context, "Microphone permission required for call", Toast.LENGTH_SHORT).show()
+            }
         }
     }
 
@@ -251,6 +264,7 @@ fun ChatRoomScreen(
                     val otherMember = res.body()!!.moment!!.members.firstOrNull { !it.isMe }
                     if (otherMember != null) {
                         targetFriendId = otherMember.id
+                        isTargetOnline = otherMember.isOnline
                     }
                 }
             } catch (_: Exception) {}
@@ -290,6 +304,8 @@ fun ChatRoomScreen(
         val mediaList = selectedMediaItems
 
         if (mediaList.isNotEmpty()) {
+            selectedMediaItems = emptyList()
+            inputText = ""
             scope.launch {
                 isUploading = true
                 uploadProgress = 0.1f
@@ -310,22 +326,20 @@ fun ChatRoomScreen(
                         val caption = if (i == 0 && text.isNotEmpty()) text else if (media.isVideo) "📹 Video" else "📷 Photo"
                         socketService.sendMessage(
                             content = caption,
+                            groupId = momentId,
                             type = msgType,
                             mediaId = uploadedMediaId
                         )
                     }
                 }
 
-                if (sentAny) {
-                    selectedMediaItems = emptyList()
-                    inputText = ""
-                } else {
+                if (!sentAny) {
                     Toast.makeText(context, "Media upload failed. Please try again.", Toast.LENGTH_SHORT).show()
                 }
             }
         } else if (text.isNotEmpty()) {
-            socketService.sendMessage(content = text)
             inputText = ""
+            socketService.sendMessage(content = text, groupId = momentId)
         }
     }
 
@@ -363,66 +377,153 @@ fun ChatRoomScreen(
     }
 
     Scaffold(
-        containerColor = SurfaceBackground,
+        containerColor = MaterialTheme.colorScheme.surface,
         topBar = {
             TopAppBar(
                 title = {
                     Row(
                         modifier = Modifier.clickable { handleHeaderClick() },
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        if (isGroup) {
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Icon(
-                                Icons.Default.Group,
-                                contentDescription = "Group",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(16.dp)
+                        Box {
+                            val initial = title.firstOrNull()?.uppercase() ?: "?"
+                            if (isGroup) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f), CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        Icons.Default.Group,
+                                        contentDescription = "Group",
+                                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .background(MaterialTheme.colorScheme.surfaceVariant, CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = initial,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                }
+                                if (isTargetOnline) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(10.dp)
+                                            .background(HushroomPresence, CircleShape)
+                                            .border(1.5.dp, MaterialTheme.colorScheme.surface, CircleShape)
+                                            .align(Alignment.BottomEnd)
+                                    )
+                                }
+                            }
+                        }
+
+                        Column {
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = if (isTargetOnline) "Active now" else "Ephemeral room",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isTargetOnline) HushroomOnPresenceContainer else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .background(MaterialTheme.colorScheme.surfaceContainerLow, CircleShape)
+                    ) {
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "Back",
-                            tint = MaterialTheme.colorScheme.onSurface
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 },
                 actions = {
                     IconButton(
                         onClick = {
-                            val hasPermission = ContextCompat.checkSelfPermission(
+                            val hasAudio = ContextCompat.checkSelfPermission(
                                 context,
                                 Manifest.permission.RECORD_AUDIO
                             ) == PackageManager.PERMISSION_GRANTED
+                            val target = if (!isGroup && targetFriendId != null) targetFriendId!! else momentId
 
-                            if (hasPermission) {
-                                val target = if (!isGroup && targetFriendId != null) targetFriendId!! else momentId
+                            if (hasAudio) {
                                 app.audioCallManager.startCall(
                                     targetId = target,
                                     title = title,
-                                    isGroup = isGroup
+                                    isGroup = isGroup,
+                                    isVideoCall = false
                                 )
                             } else {
-                                permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                pendingIsVideoCall = false
+                                callPermissionLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO))
                             }
                         },
-                        modifier = Modifier.padding(end = 8.dp)
+                        modifier = Modifier
+                            .size(40.dp)
+                            .background(MaterialTheme.colorScheme.surfaceContainerLow, CircleShape)
                     ) {
                         Icon(
-                            Icons.Default.Phone,
+                            Icons.Default.Call,
                             contentDescription = "Audio Call",
-                            tint = MaterialTheme.colorScheme.secondary,
-                            modifier = Modifier.size(24.dp)
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    IconButton(
+                        onClick = {
+                            val hasAudio = ContextCompat.checkSelfPermission(
+                                context,
+                                Manifest.permission.RECORD_AUDIO
+                            ) == PackageManager.PERMISSION_GRANTED
+                            val hasCamera = ContextCompat.checkSelfPermission(
+                                context,
+                                Manifest.permission.CAMERA
+                            ) == PackageManager.PERMISSION_GRANTED
+                            val target = if (!isGroup && targetFriendId != null) targetFriendId!! else momentId
+
+                            if (hasAudio && hasCamera) {
+                                app.audioCallManager.startCall(
+                                    targetId = target,
+                                    title = title,
+                                    isGroup = isGroup,
+                                    isVideoCall = true
+                                )
+                            } else {
+                                pendingIsVideoCall = true
+                                callPermissionLauncher.launch(
+                                    arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
+                                )
+                            }
+                        },
+                        modifier = Modifier
+                            .size(40.dp)
+                            .background(MaterialTheme.colorScheme.surfaceContainerLow, CircleShape)
+                    ) {
+                        Icon(
+                            Icons.Default.Videocam,
+                            contentDescription = "Video Call",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 },
@@ -466,19 +567,31 @@ fun ChatRoomScreen(
                 .fillMaxSize()
                 .padding(paddingValues)
         ) {
+            // Ephemeral Room Banner
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                shape = RoundedCornerShape(10.dp)
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = RoundedCornerShape(16.dp)
             ) {
-                Text(
-                    text = "🔒 Ephemeral Room: Messages & media automatically blur & fade before deletion.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 11.sp,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                )
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Lock,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "Ephemeral room — messages and shared photos quietly fade after they're seen.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
 
             if (messages.isEmpty()) {
@@ -488,25 +601,11 @@ fun ChatRoomScreen(
                         .weight(1f),
                     contentAlignment = Alignment.Center
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(
-                            Icons.Default.Timer,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
-                            modifier = Modifier.size(48.dp)
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Text(
-                            "No messages yet",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 14.sp
-                        )
-                        Text(
-                            "Send a message or media to start disappearing conversation",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                            fontSize = 12.sp
-                        )
-                    }
+                    Text(
+                        text = "No messages yet. Send a message to start disappearing conversation!",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             } else {
                 LazyColumn(
@@ -514,8 +613,8 @@ fun ChatRoomScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .weight(1f),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     itemsIndexed(
                         items = messages,
@@ -547,6 +646,136 @@ fun ChatRoomScreen(
     }
 }
 
+fun shouldShowSenderName(messages: List<ChatMessage>, index: Int): Boolean {
+    if (index == 0) return true
+    val current = messages[index]
+    val previous = messages[index - 1]
+    if (current.isOwn) return false
+    return current.senderId != previous.senderId
+}
+
+@Composable
+fun MessageBubble(
+    message: ChatMessage,
+    showSenderName: Boolean,
+    onMediaClick: (url: String, isVideo: Boolean, thumbUrl: String?) -> Unit
+) {
+    val app = HushroomApp.instance
+    val cachedFiles by app.mediaDownloadManager.cachedFiles.collectAsState()
+
+    val isMediaMsg = !message.mediaId.isNullOrEmpty() || message.type == "IMAGE" || message.type == "VIDEO"
+    val isVideo = message.type == "VIDEO"
+    val alignment = if (message.isOwn) Alignment.End else Alignment.Start
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = alignment
+    ) {
+        if (showSenderName && !message.senderName.isNullOrBlank()) {
+            Text(
+                text = message.senderName,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(start = 4.dp, bottom = 2.dp)
+            )
+        }
+
+        Surface(
+            shape = if (message.isOwn) RoundedCornerShape(18.dp, 18.dp, 4.dp, 18.dp) else RoundedCornerShape(18.dp, 18.dp, 18.dp, 4.dp),
+            color = if (message.isOwn) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+            contentColor = if (message.isOwn) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.widthIn(max = 280.dp)
+        ) {
+            Column(modifier = Modifier.padding(12.dp)) {
+                if (isMediaMsg) {
+                    val mediaFile = message.mediaId?.let { cachedFiles[it] }
+                    val displayUrl = mediaFile?.absolutePath ?: message.mediaUrl ?: message.thumbUrl
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(180.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .clickable {
+                                displayUrl?.let { url ->
+                                    onMediaClick(url, isVideo, message.thumbUrl)
+                                }
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (!displayUrl.isNullOrBlank()) {
+                            AsyncImage(
+                                model = displayUrl,
+                                contentDescription = "Shared media",
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Crop
+                            )
+                        }
+
+                        if (isVideo) {
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .background(Color.Black.copy(alpha = 0.5f), CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.PlayArrow,
+                                    contentDescription = "Play Video",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(28.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    if (message.content.isNotBlank() && message.content != "📷 Photo" && message.content != "📹 Video") {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = message.content,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                } else {
+                    Text(
+                        text = message.content,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                Row(
+                    modifier = Modifier.align(Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    val timeStr = remember(message.createdAt) {
+                        message.createdAt ?: "Now"
+                    }
+                    Text(
+                        text = timeStr,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (message.isOwn) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f) else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    if (message.isOwn) {
+                        when (message.status) {
+                            MessageStatus.SENDING, MessageStatus.PENDING, MessageStatus.WAITING_FOR_NETWORK, MessageStatus.RETRY_SCHEDULED ->
+                                CircularProgressIndicator(modifier = Modifier.size(10.dp), strokeWidth = 1.dp)
+                            MessageStatus.SENT -> Icon(Icons.Default.Done, contentDescription = "Sent", modifier = Modifier.size(12.dp))
+                            MessageStatus.DELIVERED -> Icon(Icons.Default.DoneAll, contentDescription = "Delivered", modifier = Modifier.size(12.dp))
+                            MessageStatus.READ -> Icon(Icons.Default.DoneAll, contentDescription = "Read", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(12.dp))
+                            MessageStatus.FAILED -> Icon(Icons.Default.Error, contentDescription = "Failed", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(12.dp))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 fun SelectedMediaPreviewBar(
     mediaItems: List<SelectedMediaItem>,
@@ -555,104 +784,24 @@ fun SelectedMediaPreviewBar(
     onRemoveItem: (SelectedMediaItem) -> Unit,
     onClearAll: () -> Unit
 ) {
-    if (mediaItems.isEmpty()) return
-
     Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 4.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        shape = RoundedCornerShape(14.dp)
+        modifier = Modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(8.dp)
-        ) {
+        Column(modifier = Modifier.padding(12.dp)) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 4.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "${mediaItems.size} attached item(s)",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    text = "Attached Media (${mediaItems.size})",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
                 )
                 if (!isUploading) {
                     IconButton(onClick = onClearAll, modifier = Modifier.size(24.dp)) {
-                        Icon(
-                            Icons.Default.Close,
-                            contentDescription = "Clear All",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(4.dp))
-
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                itemsIndexed(
-                    items = mediaItems,
-                    key = { index, item -> "preview_${item.uri}_$index" }
-                ) { _, item ->
-                    Box(
-                        modifier = Modifier
-                            .size(68.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color.Black.copy(alpha = 0.3f))
-                    ) {
-                        AsyncImage(
-                            model = item.uri,
-                            contentDescription = "Preview Item",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-
-                        if (item.isVideo) {
-                            Box(
-                                modifier = Modifier
-                                    .size(24.dp)
-                                    .align(Alignment.Center)
-                                    .background(Color.Black.copy(alpha = 0.6f), CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    Icons.Default.PlayArrow,
-                                    contentDescription = "Video",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
-
-                        if (!isUploading) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(2.dp)
-                                    .size(20.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.Black.copy(alpha = 0.7f))
-                                    .clickable { onRemoveItem(item) },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    Icons.Default.Close,
-                                    contentDescription = "Remove Item",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(12.dp)
-                                )
-                            }
-                        }
+                        Icon(Icons.Default.Close, contentDescription = "Clear all", modifier = Modifier.size(16.dp))
                     }
                 }
             }
@@ -661,286 +810,43 @@ fun SelectedMediaPreviewBar(
                 Spacer(modifier = Modifier.height(6.dp))
                 LinearProgressIndicator(
                     progress = { uploadProgress },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(4.dp)
-                        .clip(RoundedCornerShape(2.dp))
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.primary
                 )
             }
-        }
-    }
-}
 
-private fun shouldShowSenderName(messages: List<ChatMessage>, index: Int): Boolean {
-    val message = messages.getOrNull(index) ?: return false
-    if (message.isOwn) return false
+            Spacer(modifier = Modifier.height(8.dp))
 
-    for (i in index - 1 downTo 0) {
-        val prev = messages[i]
-        if (!prev.isDeleted) {
-            if (prev.isOwn) return true
-            val isSameSender = if (message.senderId != null && prev.senderId != null) {
-                message.senderId == prev.senderId
-            } else {
-                message.senderName == prev.senderName && message.isAnonymous == prev.isAnonymous
-            }
-            return !isSameSender
-        }
-    }
-    return true
-}
-
-@Composable
-fun MessageBubble(
-    message: ChatMessage,
-    showSenderName: Boolean = false,
-    onMediaClick: (url: String, isVideo: Boolean, thumbUrl: String?) -> Unit = { _, _, _ -> }
-) {
-    val isOwn = message.isOwn
-    val app = HushroomApp.instance
-
-    val isMediaMessage = message.type == "IMAGE" || message.type == "VIDEO" || !message.mediaId.isNullOrEmpty()
-    val isVideo = message.type == "VIDEO"
-    val mediaId = message.mediaId ?: ""
-
-    val cachedFiles by app.mediaDownloadManager.cachedFiles.collectAsState()
-    val cachedThumbnails by app.mediaDownloadManager.cachedThumbnails.collectAsState()
-    val downloadProgressMap by app.mediaDownloadManager.downloadProgress.collectAsState()
-
-    val localFile = cachedFiles[mediaId]
-    val localThumbFile = cachedThumbnails[mediaId] ?: app.mediaDownloadManager.getThumbnailFile(mediaId)
-    val downloadProgress = downloadProgressMap[mediaId] ?: 0f
-    val isDownloaded = localFile != null && localFile.exists()
-
-    var mediaDownloadUrl by remember { mutableStateOf<String?>(null) }
-    var isFetchingMedia by remember { mutableStateOf(false) }
-
-    LaunchedEffect(message.mediaId) {
-        if (!message.mediaId.isNullOrEmpty()) {
-            app.mediaDownloadManager.enqueueDownload(
-                mediaId = message.mediaId,
-                groupId = message.groupId,
-                priority = com.hushroom.app.data.manager.DownloadPriority.P0_ACTIVE_CHAT
-            )
-            isFetchingMedia = true
-            val res = app.mediaRepository.getDownloadUrl(message.mediaId, isThumb = false)
-            mediaDownloadUrl = res?.url ?: res?.thumbUrl
-            isFetchingMedia = false
-        }
-    }
-
-    val displayModel: Any? = when {
-        isVideo && localThumbFile != null && localThumbFile.exists() -> localThumbFile
-        localFile != null && localFile.exists() -> localFile
-        !mediaDownloadUrl.isNullOrBlank() -> mediaDownloadUrl
-        else -> null
-    }
-
-    val fullMediaUrl: String? = when {
-        localFile != null && localFile.exists() -> localFile.absolutePath
-        !mediaDownloadUrl.isNullOrBlank() -> mediaDownloadUrl
-        else -> null
-    }
-
-    val thumbMediaUrl: String? = when {
-        localThumbFile != null && localThumbFile.exists() -> localThumbFile.absolutePath
-        !mediaDownloadUrl.isNullOrBlank() -> mediaDownloadUrl
-        else -> null
-    }
-
-    val infiniteTransition = rememberInfiniteTransition(label = "pulse")
-    val fadingAlpha by infiniteTransition.animateFloat(
-        initialValue = 0.4f,
-        targetValue = 0.9f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(800, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "fadingAlpha"
-    )
-
-    val fadeProgress = if (message.remainingSeconds <= 15) {
-        (message.remainingSeconds.toFloat() / 15f).coerceIn(0.1f, 1.0f)
-    } else {
-        1.0f
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .graphicsLayer { alpha = fadeProgress },
-        horizontalAlignment = if (isOwn) Alignment.End else Alignment.Start
-    ) {
-        if (!isOwn && showSenderName) {
-            Text(
-                text = if (message.isAnonymous) "Someone" else message.senderName,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(start = 8.dp, bottom = 2.dp)
-            )
-        }
-
-        Box(
-            modifier = Modifier
-                .widthIn(min = 90.dp, max = 290.dp)
-                .clip(
-                    RoundedCornerShape(
-                        topStart = 18.dp,
-                        topEnd = 18.dp,
-                        bottomStart = if (isOwn) 18.dp else 4.dp,
-                        bottomEnd = if (isOwn) 4.dp else 18.dp
-                    )
-                )
-                .background(
-                    if (isOwn) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        com.hushroom.app.ui.theme.GlassSurfaceFill
-                    }
-                )
-                .border(
-                    1.dp,
-                    if (message.remainingSeconds <= 15) MaterialTheme.colorScheme.error.copy(alpha = fadingAlpha)
-                    else if (isOwn) MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
-                    else com.hushroom.app.ui.theme.GlassBorderStroke,
-                    RoundedCornerShape(
-                        topStart = 18.dp,
-                        topEnd = 18.dp,
-                        bottomStart = if (isOwn) 18.dp else 4.dp,
-                        bottomEnd = if (isOwn) 4.dp else 18.dp
-                    )
-                )
-                .padding(horizontal = 14.dp, vertical = 10.dp)
-        ) {
-            Column {
-                if (isMediaMessage) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(mediaItems) { item ->
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .height(180.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Color.Black.copy(alpha = 0.3f))
-                            .clickable {
-                                fullMediaUrl?.let { url ->
-                                    onMediaClick(url, isVideo, thumbMediaUrl)
-                                }
-                            },
-                        contentAlignment = Alignment.Center
+                            .size(64.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
                     ) {
-                        if (displayModel != null) {
-                            AsyncImage(
-                                model = displayModel,
-                                contentDescription = "Media Attachment",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .then(
-                                        if (message.isBlurred || (!isDownloaded && downloadProgress < 1.0f)) {
-                                            Modifier.blur(16.dp)
-                                        } else {
-                                            Modifier
-                                        }
-                                    )
-                            )
-
-                            if (!isDownloaded && downloadProgress > 0f && downloadProgress < 1.0f) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .background(Color.Black.copy(alpha = 0.6f), CircleShape),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    CircularProgressIndicator(
-                                        progress = { downloadProgress },
-                                        color = Color.White,
-                                        strokeWidth = 3.dp,
-                                        modifier = Modifier.size(32.dp)
-                                    )
-                                }
-                            } else if (isVideo) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(44.dp)
-                                        .background(Color.Black.copy(alpha = 0.6f), CircleShape),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        Icons.Default.PlayArrow,
-                                        contentDescription = "Play Video",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(28.dp)
-                                    )
-                                }
-                            }
-                        } else if (isFetchingMedia) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(32.dp),
-                                color = MaterialTheme.colorScheme.onPrimary
-                            )
-                        } else {
-                            Text(
-                                "Loading Media...",
-                                fontSize = 12.sp,
-                                color = Color.White.copy(alpha = 0.7f)
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(6.dp))
-                }
-
-                if (message.content.isNotEmpty() && (!isMediaMessage || (message.content != "📷 Photo" && message.content != "📹 Video"))) {
-                    Text(
-                        text = message.content,
-                        color = if (isOwn) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                        fontSize = 15.sp,
-                        lineHeight = 21.sp
-                    )
-                }
-
-                if (isOwn) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Row(
-                        modifier = Modifier.align(Alignment.End),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        val isRead = message.status == MessageStatus.READ ||
-                                (message.recipientCount > 0 && message.readCount >= message.recipientCount) ||
-                                (message.recipientCount == 0 && message.readCount > 0)
-                        val isDelivered = message.status == MessageStatus.DELIVERED ||
-                                message.deliveredCount > 0 ||
-                                isRead
-                        val isSent = message.status == MessageStatus.SENT || isDelivered
-
-                        val icon = when {
-                            isRead || isDelivered -> Icons.Default.DoneAll
-                            isSent -> Icons.Default.Done
-                            message.status == MessageStatus.FAILED -> Icons.Default.Error
-                            else -> Icons.Default.Timer
-                        }
-
-                        val tint = when {
-                            isRead -> Color(0xFF34B7F1)
-                            isDelivered -> MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.8f)
-                            isSent -> MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.65f)
-                            message.status == MessageStatus.FAILED -> MaterialTheme.colorScheme.error
-                            else -> MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.5f)
-                        }
-
-                        val description = when {
-                            isRead -> "Read"
-                            isDelivered -> "Delivered"
-                            isSent -> "Sent"
-                            message.status == MessageStatus.FAILED -> "Failed"
-                            else -> "Sending"
-                        }
-
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = description,
-                            tint = tint,
-                            modifier = Modifier.size(15.dp)
+                        AsyncImage(
+                            model = item.uri,
+                            contentDescription = null,
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop
                         )
+                        if (!isUploading) {
+                            IconButton(
+                                onClick = { onRemoveItem(item) },
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .size(20.dp)
+                                    .background(Color.Black.copy(alpha = 0.6f), CircleShape)
+                            ) {
+                                Icon(
+                                    Icons.Default.Close,
+                                    contentDescription = "Remove",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -955,99 +861,96 @@ fun ChatInputBar(
     onAttachClick: () -> Unit,
     onCameraClick: () -> Unit,
     onSend: () -> Unit,
-    isUploading: Boolean = false,
-    hasSelectedMedia: Boolean = false,
-    modifier: Modifier = Modifier
+    isUploading: Boolean,
+    hasSelectedMedia: Boolean
 ) {
     Surface(
-        modifier = modifier.fillMaxWidth(),
-        color = com.hushroom.app.ui.theme.GlassSurfaceFill,
-        border = androidx.compose.foundation.BorderStroke(1.dp, com.hushroom.app.ui.theme.GlassBorderStroke)
+        modifier = Modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.surface
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             IconButton(
                 onClick = onAttachClick,
                 enabled = !isUploading,
-                modifier = Modifier.size(40.dp)
+                modifier = Modifier
+                    .size(40.dp)
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow, CircleShape)
             ) {
                 Icon(
-                    Icons.Default.AttachFile,
-                    contentDescription = "Attach Media",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(22.dp)
+                    imageVector = Icons.Default.AddPhotoAlternate,
+                    contentDescription = "Attach media",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
                 )
             }
 
-            Spacer(modifier = Modifier.width(6.dp))
-
-            OutlinedTextField(
-                value = text,
-                onValueChange = onTextChange,
-                modifier = Modifier.weight(1f),
-                placeholder = {
-                    Text(
-                        if (hasSelectedMedia) "Add caption..." else "Type an ephemeral message...",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                        fontSize = 14.sp
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow, CircleShape)
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = onTextChange,
+                    modifier = Modifier.weight(1f),
+                    placeholder = {
+                        Text(
+                            "Message...",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = Color.Transparent,
+                        unfocusedContainerColor = Color.Transparent,
+                        focusedBorderColor = Color.Transparent,
+                        unfocusedBorderColor = Color.Transparent,
+                        focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                        unfocusedTextColor = MaterialTheme.colorScheme.onSurface
                     )
-                },
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surface,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                    focusedBorderColor = MaterialTheme.colorScheme.primary,
-                    unfocusedBorderColor = com.hushroom.app.ui.theme.GlassBorderStroke,
-                    focusedTextColor = MaterialTheme.colorScheme.onSurface,
-                    unfocusedTextColor = MaterialTheme.colorScheme.onSurface
-                ),
-                shape = RoundedCornerShape(22.dp),
-                maxLines = 4
-            )
-
-            Spacer(modifier = Modifier.width(6.dp))
+                )
+            }
 
             IconButton(
                 onClick = onCameraClick,
                 enabled = !isUploading,
-                modifier = Modifier.size(40.dp)
+                modifier = Modifier
+                    .size(40.dp)
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow, CircleShape)
             ) {
                 Icon(
-                    Icons.Default.CameraAlt,
-                    contentDescription = "Camera",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(22.dp)
+                    imageVector = Icons.Default.CameraAlt,
+                    contentDescription = "Take photo",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
                 )
             }
 
-            Spacer(modifier = Modifier.width(6.dp))
-
             IconButton(
                 onClick = onSend,
-                enabled = !isUploading && (hasSelectedMedia || text.trim().isNotEmpty()),
-                colors = IconButtonDefaults.iconButtonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant
-                ),
-                modifier = Modifier.size(46.dp)
+                enabled = !isUploading && (text.isNotBlank() || hasSelectedMedia),
+                modifier = Modifier
+                    .size(40.dp)
+                    .background(
+                        if (text.isNotBlank() || hasSelectedMedia) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerLow,
+                        CircleShape
+                    )
             ) {
-                if (isUploading) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(20.dp),
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        strokeWidth = 2.dp
-                    )
-                } else {
-                    Icon(
-                        Icons.AutoMirrored.Filled.Send,
-                        contentDescription = "Send",
-                        tint = if (hasSelectedMedia || text.trim().isNotEmpty()) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Default.ArrowUpward,
+                    contentDescription = "Send",
+                    tint = if (text.isNotBlank() || hasSelectedMedia) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
+                )
             }
         }
     }

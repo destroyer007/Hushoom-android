@@ -26,6 +26,9 @@ class HushroomApp : Application(), ImageLoaderFactory {
     lateinit var contactRepository: ContactRepository
         private set
 
+    lateinit var chatRepository: com.hushroom.app.data.repository.ChatRepository
+        private set
+
     lateinit var mediaRepository: com.hushroom.app.data.repository.MediaRepository
         private set
 
@@ -44,6 +47,7 @@ class HushroomApp : Application(), ImageLoaderFactory {
 
         apiClient = ApiClient(sessionManager)
         socketService = SocketService(sessionManager)
+        chatRepository = com.hushroom.app.data.repository.ChatRepository(this, socketService, sessionManager)
         contactRepository = ContactRepository(this, apiClient.apiService, sessionManager)
         mediaRepository = com.hushroom.app.data.repository.MediaRepository(this, apiClient.apiService)
         mediaDownloadManager = MediaDownloadManager(this, mediaRepository, sessionManager)

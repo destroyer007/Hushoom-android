@@ -90,6 +90,19 @@ class SocketService(
     private val serviceScope = CoroutineScope(Dispatchers.Main + Job())
     private var tickerJob: Job? = null
 
+    @Volatile
+    private var serverTimeOffsetMs: Long? = null
+
+    private fun updateServerTimeOffset(serverIsoTimestamp: String?) {
+        val serverTimeMs = parseIsoToEpochMilli(serverIsoTimestamp) ?: return
+        val currentDeviceTime = System.currentTimeMillis()
+        serverTimeOffsetMs = serverTimeMs - currentDeviceTime
+    }
+
+    private fun getEstimatedServerTimeMs(): Long {
+        return System.currentTimeMillis() + (serverTimeOffsetMs ?: 0L)
+    }
+
     init {
         startEphemeralTicker()
     }
@@ -116,6 +129,7 @@ class SocketService(
                 on(Socket.EVENT_CONNECT) {
                     Log.d(TAG, "[Socket.IO] Connected to $baseUrl/chat")
                     _isConnected.value = true
+                    joinAllUserGroups()
                     currentGroupId?.let { joinGroup(it) }
                     requestPresence()
                 }
@@ -131,13 +145,23 @@ class SocketService(
                     _isConnected.value = false
                 }
 
+                on("error") { args ->
+                    Log.e(TAG, "[Socket.IO] Error event received: ${args.firstOrNull()}")
+                }
+
+                on("exception") { args ->
+                    Log.e(TAG, "[Socket.IO] Exception event received: ${args.firstOrNull()}")
+                }
+
                 on("SYNC_MESSAGES") { args ->
                     val raw = args.firstOrNull() ?: return@on
+                    Log.d(TAG, "[Socket.IO] SYNC_MESSAGES received: $raw")
                     handleSyncMessages(raw)
                 }
 
                 on("NEW_MESSAGE") { args ->
                     val raw = args.firstOrNull() ?: return@on
+                    Log.d(TAG, "[Socket.IO] NEW_MESSAGE received: $raw")
                     if (raw is JSONObject) {
                         _rawIncomingMessageFlow.tryEmit(raw)
                     }
@@ -254,11 +278,14 @@ class SocketService(
                     val callId = raw.optString("callId")
                     val callerId = raw.optString("callerId")
                     val callerName = raw.optString("callerName")
-                    val targetId = raw.optString("targetId")
-                    val isGroup = raw.optBoolean("isGroup", false)
-                    val title = raw.optString("title", "Audio Call")
+                    val targetId = raw.optString("momentId", raw.optString("groupId", raw.optString("targetId")))
+                    val isGroup = raw.optBoolean("isGroup", raw.optBoolean("is_group", raw.optBoolean("group", false))) ||
+                            raw.optString("isGroup").equals("true", ignoreCase = true) ||
+                            raw.optString("is_group").equals("true", ignoreCase = true)
+                    val title = raw.optString("title", "Call")
+                    val isVideoCall = raw.optBoolean("isVideoCall", raw.optBoolean("isVideo", false))
                     if (callId.isNotEmpty() && callerId != sessionManager.currentUser?.id) {
-                        _incomingCallFlow.tryEmit(IncomingCallData(callId, callerId, callerName, targetId, isGroup, title))
+                        _incomingCallFlow.tryEmit(IncomingCallData(callId, callerId, callerName, targetId, isGroup, title, isVideoCall))
                     }
                 }
 
@@ -267,11 +294,14 @@ class SocketService(
                     val callId = raw.optString("sessionId", raw.optString("callId"))
                     val callerId = raw.optString("callerId")
                     val callerName = raw.optString("callerName", "Friend")
-                    val targetId = raw.optString("momentId", raw.optString("targetId"))
-                    val isGroup = raw.optBoolean("isGroup", false)
+                    val targetId = raw.optString("momentId", raw.optString("groupId", raw.optString("targetId")))
+                    val isGroup = raw.optBoolean("isGroup", raw.optBoolean("is_group", raw.optBoolean("group", false))) ||
+                            raw.optString("isGroup").equals("true", ignoreCase = true) ||
+                            raw.optString("is_group").equals("true", ignoreCase = true)
                     val title = raw.optString("title", callerName)
+                    val isVideoCall = raw.optBoolean("isVideoCall", raw.optBoolean("isVideo", false))
                     if (callId.isNotEmpty() && callerId != sessionManager.currentUser?.id) {
-                        _incomingCallFlow.tryEmit(IncomingCallData(callId, callerId, callerName, targetId, isGroup, title))
+                        _incomingCallFlow.tryEmit(IncomingCallData(callId, callerId, callerName, targetId, isGroup, title, isVideoCall))
                     }
                 }
 
@@ -280,11 +310,14 @@ class SocketService(
                     val callId = raw.optString("callId")
                     val callerId = raw.optString("callerId")
                     val callerName = raw.optString("callerName")
-                    val targetId = raw.optString("targetId")
-                    val isGroup = raw.optBoolean("isGroup", false)
-                    val title = raw.optString("title", "Audio Call")
+                    val targetId = raw.optString("momentId", raw.optString("groupId", raw.optString("targetId")))
+                    val isGroup = raw.optBoolean("isGroup", raw.optBoolean("is_group", raw.optBoolean("group", false))) ||
+                            raw.optString("isGroup").equals("true", ignoreCase = true) ||
+                            raw.optString("is_group").equals("true", ignoreCase = true)
+                    val title = raw.optString("title", "Call")
+                    val isVideoCall = raw.optBoolean("isVideoCall", raw.optBoolean("isVideo", false))
                     if (callId.isNotEmpty() && callerId != sessionManager.currentUser?.id) {
-                        _incomingCallFlow.tryEmit(IncomingCallData(callId, callerId, callerName, targetId, isGroup, title))
+                        _incomingCallFlow.tryEmit(IncomingCallData(callId, callerId, callerName, targetId, isGroup, title, isVideoCall))
                     }
                 }
 
@@ -369,29 +402,52 @@ class SocketService(
     }
 
     fun joinGroup(groupId: String) {
-        currentGroupId = groupId
-        _messages.value = emptyList()
+        if (groupId.isBlank()) return
+        if (currentGroupId != groupId) {
+            currentGroupId = groupId
+            _messages.value = emptyList()
+        }
 
         if (socket?.connected() == true) {
             val payload = JSONObject().apply {
                 put("groupId", groupId)
+                put("momentId", groupId)
             }
             socket?.emit("JOIN_GROUP", payload)
+            socket?.emit("JOIN_MOMENT", payload)
             Log.d(TAG, "JOIN_GROUP emitted for $groupId")
         } else {
-            // Offline/local preview: load welcome message
-            val welcomeMsg = ChatMessage(
-                id = "welcome_${UUID.randomUUID()}",
-                groupId = groupId,
-                content = "Connected to ephemeral room. Messages will blur in 30s and delete in 50s.",
-                senderName = "Hushroom System",
-                senderId = null,
-                isOwn = false,
-                isAnonymous = false,
-                createdAt = formatCurrentTime(),
-                remainingSeconds = 50
-            )
-            _messages.value = listOf(welcomeMsg)
+            // Offline/local preview: load welcome message if empty
+            if (_messages.value.isEmpty()) {
+                val welcomeMsg = ChatMessage(
+                    id = "welcome_${UUID.randomUUID()}",
+                    groupId = groupId,
+                    content = "Connected to ephemeral room. Messages will blur in 30s and delete in 50s.",
+                    senderName = "Hushroom System",
+                    senderId = null,
+                    isOwn = false,
+                    isAnonymous = false,
+                    createdAt = formatCurrentTime(),
+                    remainingSeconds = 50
+                )
+                _messages.value = listOf(welcomeMsg)
+            }
+        }
+    }
+
+    fun joinAllUserGroups() {
+        if (socket?.connected() != true) return
+        val groups = sessionManager.getGroupChats()
+        for (g in groups) {
+            if (g.id.isNotBlank()) {
+                val payload = JSONObject().apply {
+                    put("groupId", g.id)
+                    put("momentId", g.id)
+                }
+                socket?.emit("JOIN_GROUP", payload)
+                socket?.emit("JOIN_MOMENT", payload)
+                Log.d(TAG, "JOIN_GROUP emitted for user group ${g.id}")
+            }
         }
     }
 
@@ -402,18 +458,22 @@ class SocketService(
 
     fun sendMessage(
         content: String,
+        groupId: String? = null,
         isAnonymous: Boolean = false,
         type: String = "TEXT",
         mediaId: String? = null
     ) {
-        val groupId = currentGroupId ?: return
+        val targetGroupId = groupId?.takeIf { it.isNotBlank() } ?: currentGroupId ?: return
+        if (currentGroupId != targetGroupId) {
+            currentGroupId = targetGroupId
+        }
         val currentUserId = sessionManager.currentUser?.id
         val senderName = if (isAnonymous) "Someone" else (sessionManager.currentUser?.name ?: "Me")
 
-        val tempId = "msg_${UUID.randomUUID()}"
+        val clientMsgId = "msg_${UUID.randomUUID()}"
         val localMessage = ChatMessage(
-            id = tempId,
-            groupId = groupId,
+            id = clientMsgId,
+            groupId = targetGroupId,
             content = content,
             senderName = senderName,
             senderId = currentUserId,
@@ -423,23 +483,106 @@ class SocketService(
             expireAt = null,
             remainingSeconds = 50,
             type = type,
-            mediaId = mediaId
+            mediaId = mediaId,
+            status = com.hushroom.app.data.local.entity.MessageStatus.SENDING
         )
 
         // Optimistically show message immediately in UI
         _messages.value = _messages.value + localMessage
-        sessionManager.saveLastMessagePreview(groupId, content)
+        sessionManager.saveLastMessagePreview(targetGroupId, content)
+
+        // Persist to local Room DB for resend resilience
+        serviceScope.launch(Dispatchers.IO) {
+            try {
+                val entity = com.hushroom.app.data.local.entity.MessageEntity(
+                    clientMessageId = clientMsgId,
+                    serverMessageId = null,
+                    groupId = targetGroupId,
+                    senderId = currentUserId,
+                    senderName = senderName,
+                    senderAvatar = null,
+                    content = content,
+                    type = type,
+                    isAnonymous = isAnonymous,
+                    isOwn = true,
+                    status = com.hushroom.app.data.local.entity.MessageStatus.SENDING,
+                    seqNo = 0L,
+                    createdAt = System.currentTimeMillis(),
+                    mediaId = mediaId
+                )
+                com.hushroom.app.data.local.AppDatabase.getInstance(com.hushroom.app.HushroomApp.instance).messageDao().insertOrReplaceMessage(entity)
+            } catch (e: Exception) {
+                Log.e(TAG, "Error saving message to Room DB", e)
+            }
+        }
+
+        val payload = JSONObject().apply {
+            put("clientMessageId", clientMsgId)
+            put("client_message_id", clientMsgId)
+            put("groupId", targetGroupId)
+            put("momentId", targetGroupId)
+            put("content", content)
+            put("type", type)
+            put("isAnonymous", isAnonymous)
+            if (!mediaId.isNullOrEmpty()) put("mediaId", mediaId)
+        }
 
         if (socket?.connected() == true) {
-            val payload = JSONObject().apply {
-                put("groupId", groupId)
-                put("content", content)
-                put("type", type)
-                put("isAnonymous", isAnonymous)
-                if (!mediaId.isNullOrEmpty()) put("mediaId", mediaId)
-            }
-            socket?.emit("SEND_MESSAGE", payload)
+            socket?.emit("SEND_MESSAGE", payload, io.socket.client.Ack { args ->
+                Log.d(TAG, "[Socket.IO] SEND_MESSAGE Ack response: ${args?.firstOrNull()}")
+                val response = args?.firstOrNull() as? JSONObject
+                if (response != null) {
+                    val serverMsgId = response.optString("serverMessageId", response.optString("server_message_id", response.optString("id", "")))
+                    val seqNo = response.optLong("seqNo", response.optLong("seq_no", 0L))
+                    serviceScope.launch {
+                        _messages.value = _messages.value.map { msg ->
+                            if (msg.id == clientMsgId) {
+                                msg.copy(
+                                    id = if (serverMsgId.isNotEmpty()) serverMsgId else msg.id,
+                                    seqNo = if (seqNo > 0) seqNo else msg.seqNo,
+                                    status = com.hushroom.app.data.local.entity.MessageStatus.SENT
+                                )
+                            } else msg
+                        }
+                        try {
+                            com.hushroom.app.data.local.AppDatabase.getInstance(com.hushroom.app.HushroomApp.instance).messageDao().updateMessageStatus(
+                                clientMessageId = clientMsgId,
+                                status = com.hushroom.app.data.local.entity.MessageStatus.SENT,
+                                serverMessageId = serverMsgId,
+                                seqNo = seqNo
+                            )
+                        } catch (_: Exception) {}
+                    }
+                } else {
+                    serviceScope.launch {
+                        _messages.value = _messages.value.map { msg ->
+                            if (msg.id == clientMsgId) {
+                                msg.copy(status = com.hushroom.app.data.local.entity.MessageStatus.SENT)
+                            } else msg
+                        }
+                        try {
+                            com.hushroom.app.data.local.AppDatabase.getInstance(com.hushroom.app.HushroomApp.instance).messageDao().updateMessageStatus(
+                                clientMessageId = clientMsgId,
+                                status = com.hushroom.app.data.local.entity.MessageStatus.SENT
+                            )
+                        } catch (_: Exception) {}
+                    }
+                }
+            })
             Log.d(TAG, "SEND_MESSAGE emitted: $payload")
+        } else {
+            Log.w(TAG, "SEND_MESSAGE skipped emission - socket disconnected. Scheduling Room DB retry worker.")
+            serviceScope.launch(Dispatchers.IO) {
+                try {
+                    com.hushroom.app.data.local.AppDatabase.getInstance(com.hushroom.app.HushroomApp.instance).messageDao().updateMessageStatus(
+                        clientMessageId = clientMsgId,
+                        status = com.hushroom.app.data.local.entity.MessageStatus.RETRY_SCHEDULED
+                    )
+                    com.hushroom.app.data.worker.MessageReceiptRetryWorker.schedule(com.hushroom.app.HushroomApp.instance)
+                } catch (e: Exception) {
+                    Log.e(TAG, "Error scheduling retry worker", e)
+                }
+            }
         }
     }
 
@@ -599,21 +742,29 @@ class SocketService(
                 }
             }
 
+            val rawClientMsgId = when {
+                json.has("clientMessageId") && !json.isNull("clientMessageId") -> json.optString("clientMessageId")
+                json.has("client_message_id") && !json.isNull("client_message_id") -> json.optString("client_message_id")
+                else -> ""
+            }
+
             if (isForCurrentGroup(msg.groupId)) {
                 serviceScope.launch {
-                    // If message already exists (from optimistic send), replace it with confirmed one; otherwise append
                     val existing = _messages.value.toMutableList()
                     val idx = existing.indexOfFirst { oldMsg ->
                         oldMsg.id == msg.id ||
+                        (rawClientMsgId.isNotEmpty() && oldMsg.id == rawClientMsgId) ||
                         (!msg.mediaId.isNullOrEmpty() && oldMsg.mediaId == msg.mediaId) ||
-                        (msg.mediaId.isNullOrEmpty() && oldMsg.mediaId.isNullOrEmpty() && oldMsg.isOwn && oldMsg.content == msg.content && oldMsg.id.startsWith("msg_"))
+                        (oldMsg.isOwn && oldMsg.id.startsWith("msg_") &&
+                         (msg.mediaId.isNullOrEmpty() || oldMsg.mediaId.isNullOrEmpty() || oldMsg.mediaId == msg.mediaId) &&
+                         oldMsg.content.trim().equals(msg.content.trim(), ignoreCase = false))
                     }
                     if (idx >= 0) {
                         val old = existing[idx]
                         val higherStatus = when {
                             old.status == com.hushroom.app.data.local.entity.MessageStatus.READ || msg.status == com.hushroom.app.data.local.entity.MessageStatus.READ -> com.hushroom.app.data.local.entity.MessageStatus.READ
                             old.status == com.hushroom.app.data.local.entity.MessageStatus.DELIVERED || msg.status == com.hushroom.app.data.local.entity.MessageStatus.DELIVERED -> com.hushroom.app.data.local.entity.MessageStatus.DELIVERED
-                            else -> msg.status
+                            else -> if (msg.status == com.hushroom.app.data.local.entity.MessageStatus.SENDING) com.hushroom.app.data.local.entity.MessageStatus.SENT else msg.status
                         }
                         existing[idx] = msg.copy(
                             status = higherStatus,
@@ -624,7 +775,7 @@ class SocketService(
                     } else {
                         existing.add(msg)
                     }
-                    _messages.value = existing
+                    _messages.value = existing.distinctBy { it.id }
                 }
             }
         } catch (e: Exception) {
@@ -741,17 +892,31 @@ class SocketService(
             java.time.Instant.parse(isoString).toEpochMilli()
         } catch (_: Exception) {
             try {
-                val format = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
-                    timeZone = java.util.TimeZone.getTimeZone("UTC")
-                }
-                format.parse(isoString)?.time
+                java.time.OffsetDateTime.parse(isoString).toInstant().toEpochMilli()
             } catch (_: Exception) {
                 try {
-                    val format = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
-                        timeZone = java.util.TimeZone.getTimeZone("UTC")
+                    val normalized = if (!isoString.endsWith("Z") && !isoString.contains("+") && !isoString.contains("-")) {
+                        isoString.replace(" ", "T") + "Z"
+                    } else {
+                        isoString.replace(" ", "T")
                     }
-                    format.parse(isoString)?.time
+                    java.time.Instant.parse(normalized).toEpochMilli()
                 } catch (_: Exception) {
+                    val formats = listOf(
+                        "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
+                        "yyyy-MM-dd'T'HH:mm:ss'Z'",
+                        "yyyy-MM-dd HH:mm:ss.SSS",
+                        "yyyy-MM-dd HH:mm:ss"
+                    )
+                    for (pattern in formats) {
+                        try {
+                            val sdf = SimpleDateFormat(pattern, Locale.US).apply {
+                                timeZone = java.util.TimeZone.getTimeZone("UTC")
+                            }
+                            val date = sdf.parse(isoString)
+                            if (date != null) return date.time
+                        } catch (_: Exception) {}
+                    }
                     null
                 }
             }
@@ -759,36 +924,82 @@ class SocketService(
     }
 
     private fun parseServerMessage(json: JSONObject, currentUserId: String?): ChatMessage {
-        val id = json.optString("id")
-        val groupId = json.optString("groupId")
-        val content = json.optString("content")
-        val createdAt = if (json.has("createdAt") && !json.isNull("createdAt")) json.optString("createdAt") else null
-        val expireAt = if (json.has("expireAt") && !json.isNull("expireAt")) json.optString("expireAt") else null
-        val isAnonymous = json.optBoolean("isAnonymous", false)
-        val seqNo = json.optLong("seqNo", 0)
+        val id = when {
+            json.has("id") && !json.isNull("id") -> json.optString("id")
+            json.has("messageId") && !json.isNull("messageId") -> json.optString("messageId")
+            json.has("message_id") && !json.isNull("message_id") -> json.optString("message_id")
+            json.has("serverMessageId") && !json.isNull("serverMessageId") -> json.optString("serverMessageId")
+            json.has("server_message_id") && !json.isNull("server_message_id") -> json.optString("server_message_id")
+            else -> ""
+        }
+        var groupId = when {
+            json.has("groupId") && !json.isNull("groupId") -> json.optString("groupId")
+            json.has("group_id") && !json.isNull("group_id") -> json.optString("group_id")
+            json.has("momentId") && !json.isNull("momentId") -> json.optString("momentId")
+            json.has("moment_id") && !json.isNull("moment_id") -> json.optString("moment_id")
+            else -> ""
+        }
+        if (groupId.isEmpty()) {
+            val momentObj = json.optJSONObject("moment")
+            if (momentObj != null) {
+                groupId = when {
+                    momentObj.has("id") && !momentObj.isNull("id") -> momentObj.optString("id")
+                    momentObj.has("groupId") && !momentObj.isNull("groupId") -> momentObj.optString("groupId")
+                    momentObj.has("momentId") && !momentObj.isNull("momentId") -> momentObj.optString("momentId")
+                    else -> ""
+                }
+            }
+        }
+        val content = json.optString("content", "")
+        val createdAt = when {
+            json.has("createdAt") && !json.isNull("createdAt") -> json.optString("createdAt")
+            json.has("created_at") && !json.isNull("created_at") -> json.optString("created_at")
+            else -> null
+        }
+        val expireAt = when {
+            json.has("expireAt") && !json.isNull("expireAt") -> json.optString("expireAt")
+            json.has("expire_at") && !json.isNull("expire_at") -> json.optString("expire_at")
+            else -> null
+        }
+        val isAnonymous = json.optBoolean("isAnonymous", json.optBoolean("is_anonymous", false))
+        val seqNo = json.optLong("seqNo", json.optLong("seq_no", 0))
         val type = json.optString("type", "TEXT")
 
-        var isOwn = json.optBoolean("isOwn", false)
+        if (!createdAt.isNullOrEmpty()) {
+            updateServerTimeOffset(createdAt)
+        }
+
+        var isOwn = json.optBoolean("isOwn", json.optBoolean("is_own", false))
         var senderName = if (isAnonymous) "Someone" else "User"
         var senderId: String? = null
 
         val senderObj = json.optJSONObject("sender")
         if (senderObj != null) {
-            senderId = senderObj.optString("id", null)
-            senderName = if (isAnonymous) "Someone" else senderObj.optString("name", "User")
-            if (senderId != null && senderId == currentUserId) {
-                isOwn = true
+            senderId = if (senderObj.has("id") && !senderObj.isNull("id")) senderObj.optString("id").takeIf { it.isNotEmpty() } else null
+            senderName = if (isAnonymous) "Someone" else senderObj.optString("name", senderObj.optString("username", "User"))
+        }
+        if (senderId == null) {
+            senderId = when {
+                json.has("senderId") && !json.isNull("senderId") -> json.optString("senderId").takeIf { it.isNotEmpty() }
+                json.has("sender_id") && !json.isNull("sender_id") -> json.optString("sender_id").takeIf { it.isNotEmpty() }
+                json.has("userId") && !json.isNull("userId") -> json.optString("userId").takeIf { it.isNotEmpty() }
+                json.has("user_id") && !json.isNull("user_id") -> json.optString("user_id").takeIf { it.isNotEmpty() }
+                else -> null
             }
         }
+        if (senderId != null && currentUserId != null && senderId.equals(currentUserId, ignoreCase = true)) {
+            isOwn = true
+        }
 
-        val createdTimeMs = parseIsoToEpochMilli(createdAt) ?: System.currentTimeMillis()
+        val estimatedServerNow = getEstimatedServerTimeMs()
+        val createdTimeMs = parseIsoToEpochMilli(createdAt) ?: estimatedServerNow
         val expireTimeMs = parseIsoToEpochMilli(expireAt)
 
         var remaining = 50
         var totalLifetime = 50
 
         if (expireTimeMs != null) {
-            val diffSec = ((expireTimeMs - System.currentTimeMillis()) / 1000).toInt()
+            val diffSec = ((expireTimeMs - estimatedServerNow) / 1000).toInt()
             remaining = diffSec.coerceAtLeast(0)
 
             val totalSec = ((expireTimeMs - createdTimeMs) / 1000).toInt()
@@ -799,7 +1010,7 @@ class SocketService(
             }
         }
 
-        val isBlurred = remaining <= 20
+        val isBlurred = expireTimeMs != null && remaining <= 20
 
         val statusStr = json.optString("status", "")
         val deliveredCount = json.optInt("deliveredCount", json.optInt("delivered_count", 0))
@@ -814,21 +1025,36 @@ class SocketService(
             else -> com.hushroom.app.data.local.entity.MessageStatus.SENT
         }
 
-        var mediaId: String? = null
+        var mediaId: String? = if (json.has("mediaId") && !json.isNull("mediaId")) json.optString("mediaId").takeIf { it.isNotEmpty() }
+                               else if (json.has("media_id") && !json.isNull("media_id")) json.optString("media_id").takeIf { it.isNotEmpty() } else null
         var mediaWidthPx = 0
         var mediaHeightPx = 0
         var mediaDurationSeconds = 0.0
 
-        val mediaObj = json.optJSONObject("mediaMeta")
+        val mediaObj = json.optJSONObject("mediaMeta") ?: json.optJSONObject("media_meta")
         if (mediaObj != null) {
-            mediaId = if (mediaObj.has("mediaId")) mediaObj.optString("mediaId") else null
-            mediaWidthPx = mediaObj.optInt("widthPx", 0)
-            mediaHeightPx = mediaObj.optInt("heightPx", 0)
-            mediaDurationSeconds = mediaObj.optDouble("durationSeconds", 0.0)
+            if (mediaId == null) {
+                mediaId = when {
+                    mediaObj.has("mediaId") && !mediaObj.isNull("mediaId") -> mediaObj.optString("mediaId").takeIf { it.isNotEmpty() }
+                    mediaObj.has("media_id") && !mediaObj.isNull("media_id") -> mediaObj.optString("media_id").takeIf { it.isNotEmpty() }
+                    else -> null
+                }
+            }
+            mediaWidthPx = mediaObj.optInt("widthPx", mediaObj.optInt("width_px", 0))
+            mediaHeightPx = mediaObj.optInt("heightPx", mediaObj.optInt("height_px", 0))
+            mediaDurationSeconds = mediaObj.optDouble("durationSeconds", mediaObj.optDouble("duration_seconds", 0.0))
         }
 
+        val clientMsgId = when {
+            json.has("clientMessageId") && !json.isNull("clientMessageId") -> json.optString("clientMessageId")
+            json.has("client_message_id") && !json.isNull("client_message_id") -> json.optString("client_message_id")
+            else -> ""
+        }
+
+        val finalId = if (id.isNotEmpty()) id else if (clientMsgId.isNotEmpty()) clientMsgId else "msg_${UUID.randomUUID()}"
+
         return ChatMessage(
-            id = id,
+            id = finalId,
             groupId = groupId,
             content = content,
             senderName = senderName,
@@ -838,7 +1064,7 @@ class SocketService(
             createdAt = createdAt,
             expireAt = expireAt,
             isBlurred = isBlurred,
-            isDeleted = remaining <= 0,
+            isDeleted = expireTimeMs != null && remaining <= 0,
             type = type,
             seqNo = seqNo,
             remainingSeconds = remaining,
@@ -863,22 +1089,22 @@ class SocketService(
             while (isActive) {
                 delay(1000)
                 if (_messages.value.isNotEmpty()) {
+                    val estimatedServerNow = getEstimatedServerTimeMs()
                     val updated = _messages.value.mapNotNull { msg ->
                         val expireTimeMs = parseIsoToEpochMilli(msg.expireAt)
-                        val newRemaining = if (expireTimeMs != null) {
-                            ((expireTimeMs - System.currentTimeMillis()) / 1000).toInt()
+                        if (expireTimeMs != null) {
+                            val newRemaining = ((expireTimeMs - estimatedServerNow) / 1000).toInt()
+                            if (newRemaining <= 0) {
+                                null // Expired & deleted!
+                            } else {
+                                val blurred = msg.isBlurred || (newRemaining <= 20)
+                                msg.copy(
+                                    remainingSeconds = newRemaining,
+                                    isBlurred = blurred
+                                )
+                            }
                         } else {
-                            msg.remainingSeconds - 1
-                        }
-
-                        if (newRemaining <= 0) {
-                            null // Expired & deleted!
-                        } else {
-                            val blurred = msg.isBlurred || (newRemaining <= 20)
-                            msg.copy(
-                                remainingSeconds = newRemaining,
-                                isBlurred = blurred
-                            )
+                            msg
                         }
                     }
                     _messages.value = updated
@@ -900,15 +1126,21 @@ class SocketService(
     }
 
     // Call signaling methods
-    fun emitCallInitiated(callId: String, targetId: String, isGroup: Boolean, title: String) {
+    fun emitCallInitiated(callId: String, targetId: String, isGroup: Boolean, title: String, isVideoCall: Boolean = false) {
         val currentUser = sessionManager.currentUser
         val payload = JSONObject().apply {
             put("callId", callId)
             put("targetId", targetId)
+            if (isGroup) {
+                put("momentId", targetId)
+                put("groupId", targetId)
+            }
             put("callerId", currentUser?.id ?: "")
             put("callerName", currentUser?.name ?: currentUser?.username ?: "Friend")
             put("isGroup", isGroup)
             put("title", title)
+            put("isVideoCall", isVideoCall)
+            put("isVideo", isVideoCall)
         }
         socket?.emit("INITIATE_CALL", payload)
         socket?.emit("CALL_INITIATED", payload)
@@ -920,6 +1152,8 @@ class SocketService(
         val payload = JSONObject().apply {
             put("callId", callId)
             put("targetId", targetId)
+            put("momentId", targetId)
+            put("groupId", targetId)
             put("callerId", callerId)
             put("userId", currentUser?.id ?: "")
             put("userName", currentUser?.name ?: currentUser?.username ?: "Participant")
@@ -934,6 +1168,8 @@ class SocketService(
         val payload = JSONObject().apply {
             put("callId", callId)
             put("targetId", targetId)
+            put("momentId", targetId)
+            put("groupId", targetId)
             put("callerId", callerId)
             put("userId", currentUser?.id ?: "")
         }
@@ -946,6 +1182,8 @@ class SocketService(
         val payload = JSONObject().apply {
             put("callId", callId)
             put("targetId", targetId)
+            put("momentId", targetId)
+            put("groupId", targetId)
             put("callerId", callerId)
             put("userId", currentUser?.id ?: "")
         }
@@ -1029,7 +1267,8 @@ data class IncomingCallData(
     val callerName: String,
     val targetId: String,
     val isGroup: Boolean,
-    val title: String
+    val title: String,
+    val isVideoCall: Boolean = false
 )
 
 data class CallAcceptedData(

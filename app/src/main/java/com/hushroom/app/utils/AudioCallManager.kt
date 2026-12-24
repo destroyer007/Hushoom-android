@@ -6,6 +6,7 @@ import android.media.Ringtone
 import android.media.RingtoneManager
 import android.media.ToneGenerator
 import android.util.Log
+import android.widget.Toast
 import com.hushroom.app.data.local.SessionManager
 import com.hushroom.app.data.model.AudioRoute
 import com.hushroom.app.data.model.CallParticipant
@@ -16,8 +17,16 @@ import com.hushroom.app.data.model.ParticipantStatus
 import com.hushroom.app.data.remote.HushroomApiService
 import com.hushroom.app.data.remote.SocketService
 import com.hushroom.app.service.CallForegroundService
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import io.livekit.android.LiveKit
+import io.livekit.android.RoomOptions
 import io.livekit.android.room.Room
+import io.livekit.android.room.track.VideoTrack
+import io.livekit.android.room.track.LocalVideoTrackOptions
+import io.livekit.android.room.track.CameraPosition
+import io.livekit.android.room.track.VideoPreset169
+import io.livekit.android.room.track.VideoCodec
+import io.livekit.android.room.participant.VideoTrackPublishDefaults
 import io.livekit.android.events.RoomEvent
 import io.livekit.android.events.collect
 import kotlinx.coroutines.CoroutineScope
@@ -42,6 +51,12 @@ class AudioCallManager(
 
     private val _callSession = MutableStateFlow<CallSession?>(null)
     val callSession: StateFlow<CallSession?> = _callSession.asStateFlow()
+
+    private val _localVideoTrack = MutableStateFlow<VideoTrack?>(null)
+    val localVideoTrack: StateFlow<VideoTrack?> = _localVideoTrack.asStateFlow()
+
+    private val _remoteVideoTrack = MutableStateFlow<VideoTrack?>(null)
+    val remoteVideoTrack: StateFlow<VideoTrack?> = _remoteVideoTrack.asStateFlow()
 
     private var livekitRoom: Room? = null
     private var timerJob: Job? = null
@@ -198,7 +213,11 @@ class AudioCallManager(
                         callerId = incoming.callerId,
                         callerName = incoming.callerName,
                         status = CallStatus.RINGING_INCOMING,
-                        participants = initialParticipants.distinctBy { it.id }
+                        participants = initialParticipants.distinctBy { it.id },
+                        isVideoCall = incoming.isVideoCall,
+                        isCameraEnabled = incoming.isVideoCall,
+                        isSpeakerOn = incoming.isVideoCall,
+                        audioRoute = if (incoming.isVideoCall) AudioRoute.SPEAKER else AudioRoute.EARPIECE
                     )
                     socketService.emitCallDelivered(incoming.callId, incoming.callerId)
                     socketService.emitCallRinging(incoming.callId, incoming.callerId)
@@ -268,7 +287,9 @@ class AudioCallManager(
         }
     }
 
-    fun startCall(targetId: String, title: String, isGroup: Boolean) {
+    val activeRoom: Room? get() = livekitRoom
+
+    fun startCall(targetId: String, title: String, isGroup: Boolean, isVideoCall: Boolean = false) {
         val currentUserId = sessionManager.currentUser?.id ?: ""
         val currentUserName = sessionManager.currentUser?.name ?: sessionManager.currentUser?.username ?: "Me"
         val callId = UUID.randomUUID().toString()
@@ -291,13 +312,23 @@ class AudioCallManager(
             callerId = currentUserId,
             callerName = currentUserName,
             status = CallStatus.INITIATING,
-            participants = initialParticipants
+            participants = initialParticipants,
+            isVideoCall = isVideoCall,
+            isCameraEnabled = isVideoCall,
+            isSpeakerOn = isVideoCall,
+            audioRoute = if (isVideoCall) AudioRoute.SPEAKER else AudioRoute.EARPIECE
         )
 
         _callSession.value = newSession
-        startOutgoingRingTone()
-        socketService.emitCallInitiated(callId, targetId, isGroup, title)
-        _callSession.value = newSession.copy(status = CallStatus.RINGING_OUTGOING)
+        socketService.emitCallInitiated(callId, targetId, isGroup, title, isVideoCall)
+
+        if (isGroup) {
+            _callSession.value = newSession.copy(status = CallStatus.CONNECTING)
+            connectToLiveKitRoom(callId, callId)
+        } else {
+            startOutgoingRingTone()
+            _callSession.value = newSession.copy(status = CallStatus.RINGING_OUTGOING)
+        }
     }
 
     fun acceptCall() {
@@ -321,7 +352,10 @@ class AudioCallManager(
 
         _callSession.value = current.copy(
             status = CallStatus.CONNECTING,
-            participants = updatedParticipants
+            participants = updatedParticipants.distinctBy { it.id },
+            isCameraEnabled = current.isVideoCall || current.isCameraEnabled,
+            isSpeakerOn = current.isVideoCall || current.isSpeakerOn,
+            audioRoute = if (current.isVideoCall || current.isCameraEnabled) AudioRoute.SPEAKER else current.audioRoute
         )
 
         socketService.emitCallAccepted(current.callId, current.targetId, current.callerId)
@@ -381,6 +415,49 @@ class AudioCallManager(
         audioRouteManager.setAudioRoute(newRoute)
     }
 
+    fun toggleCamera() {
+        val current = _callSession.value ?: return
+        val nextState = !current.isCameraEnabled
+        _callSession.value = current.copy(isCameraEnabled = nextState, isVideoCall = true)
+        scope.launch {
+            try {
+                livekitRoom?.localParticipant?.setCameraEnabled(nextState)
+                if (nextState) {
+                    val room = livekitRoom
+                    if (room != null) {
+                        var track = room.localParticipant.videoTrackPublications
+                            .mapNotNull { it.second as? VideoTrack }
+                            .firstOrNull()
+                        if (track == null) {
+                            delay(150)
+                            track = room.localParticipant.videoTrackPublications
+                                .mapNotNull { it.second as? VideoTrack }
+                                .firstOrNull()
+                        }
+                        _localVideoTrack.value = track
+                    }
+                } else {
+                    _localVideoTrack.value = null
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Error toggling camera", e)
+            }
+        }
+    }
+
+    private fun syncVideoTracks(room: Room) {
+        val localTrack = room.localParticipant.videoTrackPublications
+            .mapNotNull { it.second as? VideoTrack }
+            .firstOrNull()
+        _localVideoTrack.value = localTrack
+
+        val remoteTrack = room.remoteParticipants.values
+            .flatMap { it.videoTrackPublications }
+            .mapNotNull { it.second as? VideoTrack }
+            .firstOrNull()
+        _remoteVideoTrack.value = remoteTrack
+    }
+
     private fun connectToLiveKitRoom(callId: String, roomName: String) {
         val currentStatus = _callSession.value?.status
         if (currentStatus == CallStatus.CONNECTED && livekitRoom != null) {
@@ -406,10 +483,16 @@ class AudioCallManager(
                     null
                 }
 
-                val tokenData = response?.body()?.data
-                val token = tokenData?.token
-                val rawUrl = tokenData?.livekitUrl
+                val body = response?.body()
+                val tokenData = body?.data
+                val token = tokenData?.token ?: body?.tokenDirect
+                var rawUrl = tokenData?.livekitUrl
+                    ?: body?.livekitUrlDirect
                     ?: sessionManager.baseUrl.replace(":8000", ":7880")
+                val baseHost = sessionManager.baseUrl.toHttpUrlOrNull()?.host
+                if (!baseHost.isNullOrEmpty() && (rawUrl.contains("localhost") || rawUrl.contains("127.0.0.1"))) {
+                    rawUrl = rawUrl.replace("localhost", baseHost).replace("127.0.0.1", baseHost)
+                }
                 val livekitUrl = rawUrl
                     .replace("http://", "ws://")
                     .replace("https://", "wss://")
@@ -427,7 +510,20 @@ class AudioCallManager(
                 if (livekitRoom != null) {
                     disconnectLiveKitRoom()
                 }
-                val room = LiveKit.create(context)
+                val roomOptions = RoomOptions(
+                    adaptiveStream = true,
+                    dynacast = true,
+                    videoTrackCaptureDefaults = LocalVideoTrackOptions(
+                        position = CameraPosition.FRONT,
+                        captureParams = VideoPreset169.H720.capture
+                    ),
+                    videoTrackPublishDefaults = VideoTrackPublishDefaults(
+                        videoEncoding = VideoPreset169.H720.encoding,
+                        simulcast = true,
+                        videoCodec = VideoCodec.H264.codecName
+                    )
+                )
+                val room = LiveKit.create(context, options = roomOptions)
                 livekitRoom = room
 
                 if (_callSession.value?.status == CallStatus.ENDED || _callSession.value?.status == CallStatus.FAILED) {
@@ -436,9 +532,18 @@ class AudioCallManager(
                     return@launch
                 }
 
+                listenToLiveKitRoomEvents(room)
+
                 room.connect(livekitUrl, token)
                 room.localParticipant.setMicrophoneEnabled(!(_callSession.value?.isMuted ?: false))
-                listenToLiveKitRoomEvents(room)
+                if (_callSession.value?.isVideoCall == true || _callSession.value?.isCameraEnabled == true) {
+                    try {
+                        room.localParticipant.setCameraEnabled(true)
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Error enabling camera in LiveKit room", e)
+                    }
+                }
+                syncVideoTracks(room)
 
                 scope.launch(Dispatchers.Main) {
                     val current = _callSession.value
@@ -460,7 +565,13 @@ class AudioCallManager(
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 Log.e(TAG, "Error connecting to LiveKit room", e)
+                val errorMsg = if (e.message?.contains("invalid authorization token") == true || e.message?.contains("401") == true || e.cause?.message?.contains("401") == true) {
+                    "LiveKit Auth Error: Backend LIVEKIT_API_SECRET does not match LiveKit Server secret."
+                } else {
+                    "Error connecting to video call server."
+                }
                 scope.launch(Dispatchers.Main) {
+                    Toast.makeText(context, errorMsg, Toast.LENGTH_LONG).show()
                     _callSession.value = _callSession.value?.copy(status = CallStatus.FAILED)
                 }
             }
@@ -471,6 +582,58 @@ class AudioCallManager(
         scope.launch {
             room.events.collect { event ->
                 when (event) {
+                    is RoomEvent.TrackSubscribed -> {
+                        val track = event.track
+                        if (track is VideoTrack) {
+                            _remoteVideoTrack.value = track
+                        }
+                        syncVideoTracks(room)
+                    }
+                    is RoomEvent.TrackUnsubscribed -> {
+                        val track = event.track
+                        if (track == _remoteVideoTrack.value) {
+                            val remaining = room.remoteParticipants.values
+                                .flatMap { it.videoTrackPublications }
+                                .mapNotNull { it.second as? VideoTrack }
+                                .firstOrNull { it != track }
+                            _remoteVideoTrack.value = remaining
+                        }
+                        syncVideoTracks(room)
+                    }
+                    is RoomEvent.TrackPublished -> {
+                        if (event.participant == room.localParticipant) {
+                            val track = event.publication.track
+                            if (track is VideoTrack) {
+                                _localVideoTrack.value = track
+                            } else {
+                                scope.launch {
+                                    delay(150)
+                                    val resolved = event.publication.track as? VideoTrack
+                                        ?: room.localParticipant.videoTrackPublications
+                                            .mapNotNull { it.second as? VideoTrack }
+                                            .firstOrNull()
+                                    if (resolved != null) {
+                                        _localVideoTrack.value = resolved
+                                    }
+                                }
+                            }
+                        } else {
+                            syncVideoTracks(room)
+                        }
+                    }
+                    is RoomEvent.TrackUnpublished -> {
+                        if (event.participant == room.localParticipant) {
+                            val track = event.publication.track
+                            if (track == _localVideoTrack.value) {
+                                val remaining = room.localParticipant.videoTrackPublications
+                                    .mapNotNull { it.second as? VideoTrack }
+                                    .firstOrNull { it != track }
+                                _localVideoTrack.value = remaining
+                            }
+                        } else {
+                            syncVideoTracks(room)
+                        }
+                    }
                     is RoomEvent.ParticipantConnected -> {
                         val pId = event.participant.identity?.value ?: ""
                         val pName = event.participant.name ?: pId
@@ -479,6 +642,7 @@ class AudioCallManager(
                             participantDisconnectJobs.remove(pId)
                             addOrUpdateParticipant(pId, pName, ParticipantStatus.CONNECTED)
                         }
+                        syncVideoTracks(room)
                     }
                     is RoomEvent.ParticipantDisconnected -> {
                         val pId = event.participant.identity?.value ?: ""
@@ -491,6 +655,13 @@ class AudioCallManager(
                                 handleParticipantDisconnectedWithGracePeriod(current.targetId)
                             }
                         }
+                        syncVideoTracks(room)
+                    }
+                    is RoomEvent.TrackMuted -> {
+                        syncVideoTracks(room)
+                    }
+                    is RoomEvent.TrackUnmuted -> {
+                        syncVideoTracks(room)
                     }
                     is RoomEvent.Reconnecting -> {
                         val currentUserId = sessionManager.currentUser?.id ?: ""
@@ -499,6 +670,7 @@ class AudioCallManager(
                     is RoomEvent.Reconnected -> {
                         val currentUserId = sessionManager.currentUser?.id ?: ""
                         updateParticipantStatus(currentUserId, ParticipantStatus.CONNECTED)
+                        syncVideoTracks(room)
                     }
                     is RoomEvent.Disconnected -> {
                         Log.d(TAG, "LiveKit room disconnected event received")
@@ -542,6 +714,8 @@ class AudioCallManager(
     }
 
     private fun disconnectLiveKitRoom() {
+        _localVideoTrack.value = null
+        _remoteVideoTrack.value = null
         val roomToDisconnect = livekitRoom
         livekitRoom = null
         if (roomToDisconnect != null) {
@@ -566,12 +740,13 @@ class AudioCallManager(
     }
 
     private fun addOrUpdateParticipant(userId: String, name: String, status: ParticipantStatus) {
+        if (userId.isEmpty()) return
         val current = _callSession.value ?: return
         val currentUserId = sessionManager.currentUser?.id ?: ""
         val updated = current.participants.toMutableList()
 
         val index = updated.indexOfFirst {
-            it.id == userId || (!current.isGroup && it.id != currentUserId)
+            it.id == userId || (!current.isGroup && userId != currentUserId && it.id != currentUserId)
         }
 
         val participant = CallParticipant(
@@ -590,6 +765,7 @@ class AudioCallManager(
     }
 
     private fun updateParticipantStatus(userId: String, status: ParticipantStatus) {
+        if (userId.isEmpty()) return
         val current = _callSession.value ?: return
         val currentUserId = sessionManager.currentUser?.id ?: ""
 
@@ -602,7 +778,7 @@ class AudioCallManager(
 
         val updated = current.participants.toMutableList()
         val index = updated.indexOfFirst {
-            it.id == userId || (!current.isGroup && it.id != currentUserId)
+            it.id == userId || (!current.isGroup && userId != currentUserId && it.id != currentUserId)
         }
 
         if (index >= 0) {
@@ -630,31 +806,29 @@ class AudioCallManager(
         val currentUserId = sessionManager.currentUser?.id ?: ""
         val otherParticipants = participants.filter { it.id != currentUserId }
 
-        if (!current.isGroup) {
-            val isOtherActive = otherParticipants.any {
-                it.status == ParticipantStatus.CONNECTED ||
-                it.status == ParticipantStatus.CONNECTING ||
-                it.status == ParticipantStatus.RECONNECTING ||
-                it.status == ParticipantStatus.ACCEPTED
-            }
-            val isOtherEnded = otherParticipants.any {
-                it.status == ParticipantStatus.LEFT ||
-                it.status == ParticipantStatus.DECLINED ||
-                it.status == ParticipantStatus.FAILED
-            }
+        val hasPendingOrActiveOthers = otherParticipants.any {
+            it.status == ParticipantStatus.CONNECTED ||
+            it.status == ParticipantStatus.CONNECTING ||
+            it.status == ParticipantStatus.RECONNECTING ||
+            it.status == ParticipantStatus.ACCEPTED ||
+            it.status == ParticipantStatus.RINGING ||
+            it.status == ParticipantStatus.DELIVERED ||
+            it.status == ParticipantStatus.INVITED
+        }
+        val hasEndedOthers = otherParticipants.any {
+            it.status == ParticipantStatus.LEFT ||
+            it.status == ParticipantStatus.DECLINED ||
+            it.status == ParticipantStatus.FAILED ||
+            it.status == ParticipantStatus.MISSED
+        }
 
-            if (!isOtherActive && isOtherEnded) {
+        if (!current.isGroup) {
+            if (!hasPendingOrActiveOthers && hasEndedOthers) {
                 Log.d(TAG, "Auto-ending 1-on-1 call because remote participant is disconnected")
                 endCall()
             }
         } else {
-            val hasActiveOthers = otherParticipants.any {
-                it.status == ParticipantStatus.CONNECTED ||
-                it.status == ParticipantStatus.CONNECTING ||
-                it.status == ParticipantStatus.RECONNECTING ||
-                it.status == ParticipantStatus.ACCEPTED
-            }
-            if (otherParticipants.isNotEmpty() && !hasActiveOthers) {
+            if (otherParticipants.isNotEmpty() && !hasPendingOrActiveOthers && hasEndedOthers) {
                 Log.d(TAG, "Auto-ending group call because all other participants left/declined/failed")
                 endCall()
             }

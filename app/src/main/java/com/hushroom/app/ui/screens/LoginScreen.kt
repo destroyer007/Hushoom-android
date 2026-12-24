@@ -81,6 +81,7 @@ fun LoginScreen(
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var successMessage by remember { mutableStateOf<String?>(null) }
+    var canCreateAccount by remember { mutableStateOf(false) }
     var showSettingsDialog by remember { mutableStateOf(false) }
 
     val scope = rememberCoroutineScope()
@@ -121,6 +122,7 @@ fun LoginScreen(
                         }
                         successMessage = "OTP sent to ${phone.trim()}"
                         errorMessage = null
+                        canCreateAccount = false
                     } else {
                         errorMessage = body?.error ?: body?.message ?: "Failed to send OTP. Please try again."
                     }
@@ -165,7 +167,8 @@ fun LoginScreen(
                     VerifyOtpRequest(
                         phone = phone.trim(),
                         code = otpCode.trim(),
-                        name = if (isSignupMode && name.isNotBlank()) name.trim() else null
+                        name = if (isSignupMode && name.isNotBlank()) name.trim() else null,
+                        mode = if (isSignupMode) "signup" else "login"
                     )
                 )
 
@@ -183,6 +186,7 @@ fun LoginScreen(
                     }
                 } else {
                     errorMessage = parseErrorResponse(response)
+                    canCreateAccount = response.code() == 404 && !isSignupMode
                 }
             } catch (e: Exception) {
                 val currentUrl = HushroomApp.instance.sessionManager.baseUrl
@@ -452,6 +456,7 @@ fun LoginScreen(
                                 isOtpSent = false
                                 errorMessage = null
                                 successMessage = null
+                                canCreateAccount = false
                             }) {
                                 Icon(
                                     imageVector = Icons.Default.Edit,
@@ -546,19 +551,37 @@ fun LoginScreen(
                                 fontWeight = FontWeight.Medium
                             )
                             Spacer(modifier = Modifier.height(6.dp))
-                            Button(
-                                onClick = { showSettingsDialog = true },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.error
-                                ),
-                                shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.align(Alignment.End)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    "Change Server IP",
-                                    fontSize = 11.sp,
-                                    color = MaterialTheme.colorScheme.onError
-                                )
+                                if (canCreateAccount) {
+                                    TextButton(
+                                        onClick = {
+                                            isSignupMode = true
+                                            isOtpSent = false
+                                            otpCode = ""
+                                            canCreateAccount = false
+                                            errorMessage = null
+                                            successMessage = null
+                                        }
+                                    ) {
+                                        Text(
+                                            "Create account",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
+                                TextButton(onClick = { showSettingsDialog = true }) {
+                                    Text(
+                                        "Change Server IP",
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                }
                             }
                         }
                     }
@@ -619,6 +642,7 @@ fun LoginScreen(
                                     isOtpSent = false
                                     errorMessage = null
                                     successMessage = null
+                                    canCreateAccount = false
                                 }
                             ) {
                                 Text(
@@ -664,6 +688,7 @@ fun LoginScreen(
                                 isSignupMode = !isSignupMode
                                 errorMessage = null
                                 successMessage = null
+                                canCreateAccount = false
                             }
                         )
                     }
@@ -696,8 +721,24 @@ private fun parseErrorResponse(response: Response<*>): String {
     return try {
         val errorJson = response.errorBody()?.string()
         if (!errorJson.isNullOrBlank()) {
-            val authResp = Gson().fromJson(errorJson, AuthResponse::class.java)
-            authResp?.error ?: authResp?.message ?: "Authentication failed at $currentUrl (code ${response.code()})"
+            val root = Gson().fromJson(errorJson, com.google.gson.JsonObject::class.java)
+            val errorObject = root?.get("error")
+            if (errorObject != null && errorObject.isJsonObject) {
+                val message = errorObject.asJsonObject.get("message")
+                if (message != null && !message.isJsonNull) {
+                    val parsedMessage = message.asString
+                    if (response.code() == 404) {
+                        "No account found for this phone number. Please create an account first."
+                    } else {
+                        parsedMessage
+                    }
+                } else {
+                    "Authentication failed at $currentUrl (code ${response.code()})"
+                }
+            } else {
+                val authResp = Gson().fromJson(errorJson, AuthResponse::class.java)
+                authResp?.error ?: authResp?.message ?: "Authentication failed at $currentUrl (code ${response.code()})"
+            }
         } else {
             "Authentication failed at $currentUrl (code ${response.code()})"
         }

@@ -34,7 +34,8 @@ class ContactRepository(
                 val serverGroups = response.body()!!
                 val mappedGroups = serverGroups.mapNotNull { dto ->
                     // Exclude 1-on-1 direct moments
-                    if (!dto.pairKey.isNullOrEmpty()) return@mapNotNull null
+                    val pairKey = dto.pairKey
+                    if (!pairKey.isNullOrEmpty() && pairKey != "null") return@mapNotNull null
                     val parsedTime = parseIsoToEpochMilli(dto.lastUpdated ?: dto.creationDate)
                     GroupChat(
                         id = dto.id,
@@ -44,6 +45,9 @@ class ContactRepository(
                 }
                 mappedGroups.forEach { sessionManager.saveGroupChat(it) }
                 Log.d(TAG, "Refreshed ${mappedGroups.size} group chats from server")
+                try {
+                    com.hushroom.app.HushroomApp.instance.socketService.joinAllUserGroups()
+                } catch (_: Throwable) {}
                 return@withContext sessionManager.getGroupChats()
             }
         } catch (e: Exception) {

@@ -33,7 +33,8 @@ data class SendOtpResponse(
 data class VerifyOtpRequest(
     val phone: String,
     val code: String,
-    val name: String? = null
+    val name: String? = null,
+    val mode: String = "login"
 )
 
 data class LoginRequest(

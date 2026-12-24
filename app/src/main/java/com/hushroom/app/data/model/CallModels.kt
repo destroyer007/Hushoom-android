@@ -56,6 +56,8 @@ data class CallSession(
     val participants: List<CallParticipant> = emptyList(),
     val isMuted: Boolean = false,
     val isSpeakerOn: Boolean = false,
+    val isVideoCall: Boolean = false,
+    val isCameraEnabled: Boolean = false,
     val audioRoute: AudioRoute = AudioRoute.EARPIECE,
     val durationSeconds: Int = 0,
     val livekitUrl: String? = null,
@@ -76,5 +78,7 @@ data class CallTokenResponse(
 data class CallTokenApiResponse(
     @SerializedName("success") val success: Boolean = false,
     @SerializedName("message") val message: String? = null,
-    @SerializedName("data") val data: CallTokenResponse? = null
+    @SerializedName("data") val data: CallTokenResponse? = null,
+    @SerializedName("token") val tokenDirect: String? = null,
+    @SerializedName("livekitUrl") val livekitUrlDirect: String? = null
 )

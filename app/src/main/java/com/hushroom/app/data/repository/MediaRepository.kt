@@ -14,6 +14,7 @@ import com.hushroom.app.data.remote.HushroomApiService
 import com.hushroom.app.utils.ImageUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.InputStream
@@ -116,13 +117,18 @@ class MediaRepository(
 
             val mediaId = prepareRes.body()!!.mediaId
             val rawUploadUrl = prepareRes.body()!!.uploadUrl
+            val originalHostHeader = rawUploadUrl.toHttpUrlOrNull()?.let {
+                if (it.port != 80 && it.port != 443) "${it.host}:${it.port}" else it.host
+            }
             val uploadUrl = ImageUtils.sanitizeImageUrl(rawUploadUrl, HushroomApp.instance.sessionManager.baseUrl) ?: rawUploadUrl
 
             onProgress(0.4f)
 
             // Step 2: PUT directly to MinIO
+            // TODO(production): Passes originalHostHeader to keep presigned S3/MinIO signatures aligned.
+            // In production, ensure backend MINIO_PUBLIC_HOST matches the public domain (e.g. media.hushroom.com).
             val requestBody = bytes.toRequestBody(mediaItem.mimeType.toMediaTypeOrNull())
-            val putRes = apiService.uploadToPresignedUrl(uploadUrl, requestBody)
+            val putRes = apiService.uploadToPresignedUrl(uploadUrl, originalHostHeader, requestBody)
             if (!putRes.isSuccessful) {
                 Log.e(TAG, "Presigned PUT upload failed: ${putRes.code()}")
                 return@withContext null
@@ -212,10 +218,13 @@ class MediaRepository(
                 val prep = preparedResponses[i]
                 val mediaId = prep.mediaId
                 val rawUploadUrl = prep.uploadUrl
+                val originalHostHeader = rawUploadUrl.toHttpUrlOrNull()?.let {
+                    if (it.port != 80 && it.port != 443) "${it.host}:${it.port}" else it.host
+                }
                 val uploadUrl = ImageUtils.sanitizeImageUrl(rawUploadUrl, HushroomApp.instance.sessionManager.baseUrl) ?: rawUploadUrl
 
                 val requestBody = bytes.toRequestBody(item.mimeType.toMediaTypeOrNull())
-                val putRes = apiService.uploadToPresignedUrl(uploadUrl, requestBody)
+                val putRes = apiService.uploadToPresignedUrl(uploadUrl, originalHostHeader, requestBody)
                 if (!putRes.isSuccessful) {
                     Log.e(TAG, "Presigned PUT upload failed for batch item $i: ${putRes.code()}")
                     uploadedMediaIds.add(null)
